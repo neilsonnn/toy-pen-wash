@@ -1,0 +1,76 @@
+body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;color:#24212c;font:14px system-ui,sans-serif}
+[hidden]{display:none!important}
+#frame,#loading{position:fixed;inset:0}
+#art,#comparison,#wipe{position:absolute;inset:0}
+#art{cursor:grab;touch-action:none;outline:none}
+#art:active{cursor:grabbing}
+#art.lifting{cursor:crosshair}
+#gpu{display:block;width:100%;height:100%}
+#loading{display:grid;place-content:center;padding:8%;background:#faf8f5}
+#comparison{--split:50%;margin:auto;overflow:hidden;pointer-events:none}
+#wipe{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#original{display:block;width:100%;height:100%;user-select:none}
+#divider{
+  position:absolute;top:0;bottom:0;left:var(--split);width:20px;transform:translateX(-50%);
+  pointer-events:auto;cursor:ew-resize;touch-action:none;outline:none
+}
+#divider::before,#divider::after{content:'';position:absolute;left:50%;background:white;box-shadow:0 0 4px #0007}
+#divider::before{inset:0 auto 0 50%;width:2px;transform:translateX(-50%)}
+#divider::after{top:50%;width:7px;height:30px;transform:translate(-50%,-50%);border-radius:5px}
+#divider:hover::after,#divider:focus-visible::after{width:10px;box-shadow:0 0 0 2px #39a5db}
+body .lil-gui.root.autoPlace{
+  --gutter-left:max(8px,env(safe-area-inset-left));
+  --gutter-right:max(8px,env(safe-area-inset-right));
+  top:env(safe-area-inset-top);
+  right:var(--gutter-right);
+  max-width:calc(100vw - var(--gutter-left) - var(--gutter-right));
+  max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+body .lil-gui.root>.title{flex:none}
+body .lil-gui.root>.children{min-height:0;overscroll-behavior:contain}
+body .lil-gui.quick{
+  --name-width:auto;
+  position:fixed;top:env(safe-area-inset-top);left:var(--gutter-left);
+  width:max-content;max-width:calc(100vw - var(--gutter-left) - var(--gutter-right));
+}
+body .quick>.title{display:none}
+body .quick>.children{display:flex;align-items:center}
+body .quick .controller{padding:0 8px;min-width:0}
+body .quick .controller>.name{padding-right:7px}
+body .quick .controller .widget{min-width:0}
+body .quick .controller.option .widget{width:99px}
+body .quick .controller.number .widget{width:159px}
+body .quick .controller.number input{min-width:32px;width:32px}
+body .quick .controller:is(.boolean,.function){flex:none;white-space:nowrap}
+body .quick .controller.function button{padding:0 8px}
+@media(max-width:880px),(pointer:coarse) and (max-width:990px){
+  body .lil-gui.root.autoPlace{
+    top:calc(46px + env(safe-area-inset-top));
+    max-height:calc(100dvh - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  body .quick .controller{padding:0 5px}
+}
+@media(max-width:590px){
+  body .quick .controller.option>.name,body .quick .controller.number input{display:none}
+  body .quick .controller.option{flex:none}
+  body .quick .controller.option .widget{width:88px}
+  body .quick .controller.number .widget{width:125px}
+  body .quick .controller.function button{padding:0 5px}
+  body .quick .controller>.name{padding-right:4px}
+  body .lil-gui.quick{--widget-height:25px;--spacing:4px;--font-size:11px}
+}
+@media(max-width:390px){
+  body .quick .controller{padding:0 3px}
+  body .quick .controller.option .widget{width:80px}
+  body .quick .controller.function button{padding:0 3px}
+}
+@media(max-width:354px){
+  body .quick .controller.number>.name{font-size:0}
+  body .quick .controller.number>.name::after{content:'Ref.';font-size:var(--font-size)}
+}
+/* Let the list scroll above the original on tall phones. */
+@media(max-aspect-ratio:3/4){
+  body:has(#art:not(.boxStudy)) .lil-gui.root.autoPlace{
+    max-height:max(116px,calc(50dvh - 100vw * 408 / 1456 - 52px - env(safe-area-inset-top)));
+  }
+}

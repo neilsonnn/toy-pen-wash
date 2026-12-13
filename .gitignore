@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+
+# Keep source paintings, extra studies, and render exports local.
+/.checkpoints/
+/proofs/
+/reference/*
+!/reference/at-the-bar.jpg
+!/reference/black-dress.jpg
+!/reference/black-suit.jpg
+!/reference/mob-boss.jpg
+!/reference/night-out.jpg
+!/reference/subway-platform.jpg

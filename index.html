@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Pen &amp; Wash</title>
+  <link rel="icon" type="image/svg+xml" href="./src/seal.svg"/>
+</head>
+<body>
+  <div id="frame">
+    <main id="art" tabindex="0"><canvas id="gpu"></canvas></main>
+    <div id="comparison" hidden>
+      <div id="wipe"><img id="original" alt="" width="1456" height="816" draggable="false" /></div>
+      <div id="divider" role="slider" tabindex="0" aria-label="Reference width" aria-orientation="horizontal"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+    </div>
+  </div>
+  <div id="loading" role="status">Loading…</div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Mesh, Vector3 } from 'three'
+import { createBoxPhysics } from '../src/box-physics.js'
+
+async function simulate(t,parts){
+  const physics=await createBoxPhysics(parts)
+  t.after(()=>physics.dispose())
+  return physics
+}
+
+function advance(physics,frames){
+  for(let i=0;i<frames;i++)physics.step(1/60)
+}
+
+test('gravity settles a sphere on a movable block and the block on the floor',async t=>{
+  const block=new Mesh(), ball=new Mesh()
+  block.position.y=.51
+  block.rotation.y=.3
+  ball.position.y=3
+  const p=await simulate(t,[{mesh:block,size:[1.4,1,1.4]},{mesh:ball,radius:.38}])
+  advance(p,180)
+  assert(Math.abs(block.position.y-.5)<.01)
+  assert(Math.abs(ball.position.y-1.38)<.01)
+  const resting=ball.position.clone()
+  advance(p,60)
+  assert(ball.position.distanceTo(resting)<.001)
+})
+
+test('a picked point tracks the cursor, applies torque and resets while held',async t=>{
+  const mesh=new Mesh()
+  mesh.position.set(-.7,.5,.2)
+  mesh.rotation.y=.47
+  const start=mesh.position.clone(), rotation=mesh.quaternion.clone()
+  const p=await simulate(t,[{mesh,size:[1,1,1]}])
+  const anchor=new Vector3(.21,.23,.5)
+  const point=()=>anchor.clone().applyQuaternion(mesh.quaternion).add(mesh.position)
+  assert(p.grab(mesh,point()))
+  assert.equal(p.held,mesh)
+  const goal=new Vector3(.9,2.4,-.52)
+  p.move(goal)
+  advance(p,60)
+  assert(point().distanceTo(goal)<.04)
+  assert(mesh.quaternion.angleTo(rotation)>.25)
+  p.reset()
+  assert.equal(p.held,null)
+  assert(mesh.position.equals(start))
+  assert(mesh.quaternion.equals(rotation))
+  advance(p,60)
+  assert(mesh.position.distanceTo(start)<.01)
+})
+
+test('a released sphere carries momentum and all six walls contain it',async t=>{
+  const mesh=new Mesh()
+  mesh.position.set(0,2,0)
+  const p=await simulate(t,[{mesh,radius:.4}])
+  for(const axis of ['x','y','z'])for(const sign of [-1,1]){
+    p.reset()
+    p.grab(mesh,mesh.position)
+    const target=mesh.position.clone()
+    target[axis]+=sign*30
+    p.move(target)
+    advance(p,4)
+    p.release()
+    const x=mesh.position[axis]
+    advance(p,3)
+    assert(sign*(mesh.position[axis]-x)>.2)
+    let reach=0
+    for(let i=0;i<48;i++){
+      p.step(1/60)
+      reach=Math.max(reach,sign*(mesh.position[axis]-(axis==='y'?2:0)))
+    }
+    assert(reach>1.48&&reach<1.65,`unexpected wall contact at ${axis}: ${sign*reach}`)
+  }
+})
+
+test('a label points back to the picked surface under distorted projections',async()=>{
+  const {paperPoint,sensorPoint}=await import('../src/lens.js')
+  const {Vector2}=await import('three')
+  for(const settings of [{},{fisheye:52,distortion:.07},{distortion:-.2,framing:1.55},{fisheye:65,distortion:.42,framing:.8}]){
+    for(const p of [new Vector2(0,0),new Vector2(.86,-.71),new Vector2(-.22,.5),new Vector2(1,1)]){
+      const q=sensorPoint(p,settings)
+      assert(paperPoint(q,settings).distanceTo(p)<.00001)
+    }
+  }
+})
