@@ -77,7 +77,7 @@ test('the global cut tracks the original frame and the surface controls reach th
     strategy:2,palette:0,wet:1,rough:1,coverage:1,viewAware:true,lineOnly:false,
     worldCut:.5,slope:90,surfaces:.75,patchSize:2,vignette:.25}
   const origin=new Vector3(-8,35,0)
-  setPaint(frame,settings,{paper:'#fffefa',id:'boss',scale:.0017,referencePlane:{height:16,origin}})
+  setPaint(frame,settings,{paper:'#fffefa',scale:.0017,referencePlane:{height:16,origin}})
   assert(frame.every(Number.isFinite))
   assert.equal(frame[208],-1)
   assert(Math.abs(frame[248]*origin.x+frame[249]*origin.y-frame[250])<1e-6)

@@ -2,7 +2,7 @@
 
 Explore fifteen live Three.js studies in pen and watercolor. Start with the Cornell box, then switch to Blue Boss or Mob Boss. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
 
-Run `npm ci` and `npm run dev`, then open [the studio](http://127.0.0.1:5327/) in a browser with WebGPU and hardware acceleration enabled. Use localhost or HTTPS. `npm test` checks the rigs, physics, lens, paint data and shaders. `npm run build` creates the static site in `dist`.
+Run `npm ci` and `npm run dev`, then open [the studio](http://127.0.0.1:5327/) in a browser with WebGPU and hardware acceleration enabled. Use localhost or HTTPS. `npm test` checks shared rendering, camera, timing and physics behavior. `npm run build` creates the static site in `dist`.
 
 The top-left picker features three studies. **Settings → Scene** opens all fifteen. The extra twelve load on demand. Each scene uses its own reference JPEG except Cornell, which uses live linework for comparison.
 

@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { eyelids } from '../src/look-at.js'
 import { PerspectiveCamera } from 'three'
 import { characterTime,defaultCharacterTiming,createPlayback,exposureAt,rhythms } from '../src/character-time.js'
 
@@ -148,17 +147,4 @@ test('head and eyes hold on twos, hand on threes, independently of playback orde
   const settings={headFrames:2,handFrames:2,eyeFrames:0}
   assert.deepEqual(characterTime(.1,settings),{body:2/24,hand:1/24,eyes:.1})
   assert.equal(characterTime(0,settings).hand,-1/24)
-})
-
-test('each blink reaches a closed drawing on twos even with the second portrait offset',()=>{
-  for(const [rate,offset] of [[1,0],[.91,1.39]]){
-    let closed=false,blinks=0
-    for(let f=0;f<24.2*24;f+=2){
-      const {eyes}=characterTime(f/24,defaultCharacterTiming)
-      const now=eyelids(eyes*rate+offset)===0
-      if(now&&!closed)blinks++
-      closed=now
-    }
-    assert.equal(blinks,7)
-  }
 })

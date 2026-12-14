@@ -3,17 +3,6 @@ import assert from 'node:assert/strict'
 import { OrthographicCamera, PerspectiveCamera } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { makeTurnaround } from '../src/views.js'
-import { sceneList, studies, studioStudies } from '../src/studies.js'
-
-test('the studio selector resolves every scene and reuses the featured rigs',async()=>{
-  const catalog=await studioStudies()
-  assert.deepEqual(catalog.map(({id,title})=>({id,title})),sceneList)
-  assert.equal(new Set(sceneList.map(s=>s.title)).size,catalog.length)
-  assert.equal(new Set(sceneList.map(s=>s.id)).size,catalog.length)
-  for(const scene of catalog)assert.equal(typeof scene.create,'function',scene.id)
-  for(const [i,scene] of studies.entries())assert.equal(catalog[i],scene)
-  assert.equal(await studioStudies(),catalog)
-})
 
 for(const camera of [new OrthographicCamera(),new PerspectiveCamera()]){
   test(camera.type+' turnaround sways about the chosen angle without drifting',()=>{

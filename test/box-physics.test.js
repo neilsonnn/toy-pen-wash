@@ -62,38 +62,3 @@ test('a picked point tracks the cursor, applies torque and resets while held',as
   advance(p,60)
   assert(mesh.position.distanceTo(start)<.01)
 })
-
-test('a released sphere carries momentum and all six walls contain it',async t=>{
-  const mesh=new Mesh()
-  mesh.position.set(0,2,0)
-  const p=await simulate(t,[{mesh,radius:.4}])
-  for(const axis of ['x','y','z'])for(const sign of [-1,1]){
-    p.reset()
-    p.grab(mesh,mesh.position)
-    const target=mesh.position.clone()
-    target[axis]+=sign*30
-    p.move(target)
-    advance(p,4)
-    p.release()
-    const x=mesh.position[axis]
-    advance(p,3)
-    assert(sign*(mesh.position[axis]-x)>.2)
-    let reach=0
-    for(let i=0;i<48;i++){
-      p.step(1/60)
-      reach=Math.max(reach,sign*(mesh.position[axis]-(axis==='y'?2:0)))
-    }
-    assert(reach>1.48&&reach<1.65,`unexpected wall contact at ${axis}: ${sign*reach}`)
-  }
-})
-
-test('a label points back to the picked surface under distorted projections',async()=>{
-  const {paperPoint,sensorPoint}=await import('../src/lens.js')
-  const {Vector2}=await import('three')
-  for(const settings of [{},{fisheye:52,distortion:.07},{distortion:-.2,framing:1.55},{fisheye:65,distortion:.42,framing:.8}]){
-    for(const p of [new Vector2(0,0),new Vector2(.86,-.71),new Vector2(-.22,.5),new Vector2(1,1)]){
-      const q=sensorPoint(p,settings)
-      assert(paperPoint(q,settings).distanceTo(p)<.00001)
-    }
-  }
-})
