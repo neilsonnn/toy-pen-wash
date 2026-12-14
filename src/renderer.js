@@ -223,6 +223,7 @@ export async function makeRenderer(canvas,onLoss) {
   lamp.up.set(0,0,-1)
   lamp.lookAt(9,95,-162)
   const softbox=new T.OrthographicCamera(-1650,1650,1400,-1400,10,11800)
+  const sun=new T.OrthographicCamera(-13,13,13,-13,.1,36)
   const meshes=new WeakMap(),rigs=new WeakMap(),decals=new WeakMap()
   const alignment=device.limits.minUniformBufferOffsetAlignment
   const drawBytes=112*4
@@ -351,7 +352,7 @@ export async function makeRenderer(canvas,onLoss) {
     pass.setBindGroup(2,buffers.triangles)
     pass.draw(buffers.count)
   }
-  function render({scene,camera,lab,loopSeconds=12,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom){
+  function render({scene,camera,lab,shadowFocus,loopSeconds=12,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom){
     frameId++
     const wire=settings.topology
     // The isolated clay turntable shows the exact skinned surface.
@@ -366,6 +367,14 @@ export async function makeRenderer(canvas,onLoss) {
     const animatedWash=settings.strategy!==0
     scene.updateMatrixWorld(true)
     camera.updateMatrixWorld(true)
+    if(shadowFocus){
+      // Keep the whole block course inside the same shadow projection.
+      sun.position.fromArray(frame,48).multiplyScalar(18).add(shadowFocus)
+      sun.lookAt(shadowFocus)
+      sun.updateMatrixWorld()
+      matrix.multiplyMatrices(sun.projectionMatrix,sun.matrixWorldInverse).toArray(frame,252)
+      frame.set([-1,settings.cast,.00024,1.2],268)
+    }
     cards.begin(camera,redraw,settings.cardLock)
     cards.projection.toArray(frame,368)
     camera.matrixWorldInverse.toArray(frame,0)

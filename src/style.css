@@ -5,6 +5,11 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #art{cursor:grab;touch-action:none;outline:none}
 #art:active{cursor:grabbing}
 #art.lifting{cursor:crosshair}
+.walk-hint{
+  position:fixed;bottom:calc(3vh + env(safe-area-inset-bottom));left:calc(var(--left) + 9px);
+  right:var(--right);pointer-events:none;
+  color:#514653;font:italic 15px Georgia,serif;text-shadow:0 1px 5px white
+}
 #gpu{display:block;width:100%;height:100%}
 #loading{display:grid;place-content:center;padding:8%;background:#faf8f5}
 #comparison{
@@ -70,6 +75,10 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 }
 #picker :is(button,label,input){pointer-events:auto}
 #scenes{display:grid;grid-template-columns:88fr 109fr 107fr;gap:2.6%}
+#scenes:has([data-scene="walk"]:not([hidden])){
+  grid-template-columns:88fr 109fr 107fr 61fr;gap:2%;
+  width:min(120%,100vw - var(--left) - var(--right) - 52px)
+}
 #scenes button{height:44px}
 #scenes svg{margin:auto;width:80%;transform:rotate(-1.7deg)}
 #scenes button:nth-child(2) svg{transform:rotate(.7deg)}

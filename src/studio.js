@@ -16,6 +16,11 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const choices=list=>Object.fromEntries(list.map((title,i)=>[title,i]))
 
   gui.add(ui,'scene',scenes).name('Scene')
+  if(settings.mannequins!=null)add(gui,'mannequins','GASP mannequins')
+  const hands=settings.holdHands!=null&&add(gui,'holdHands','Hold hands')
+  if(settings.ragdoll!=null)add(gui,'ragdoll','Ragdoll (K)')
+  if(settings.moveSpeed!=null)range(gui,'moveSpeed','Walk / run ×',.75,1,.05)
+  if(study.sheets)add(gui,'sheet','Reference sheet',study.sheets)
   add(gui,'topology','Topology')
   if(views.list.length)gui.add(ui,'view',choices(['Reference',...views.list.map(([name,,aim])=>aim?name:'Model · '+name)])).name('View')
   const cast=study.id==='boss'&&add(gui,'supportingPortraits','Side portraits')
@@ -89,7 +94,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const rhythm=orbitRhythm||add(timing,'cardRhythm','Camera redraw',rhythms)
   const lock=cards&&add(timing,'cardLock','Lock position')
   const parts=[]
-  if(study.figure&&!notes){
+  if(study.figure&&!notes&&!scene.tick){
     const holds={'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,Smooth:0}
     if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='boss'?'Smoke':'Head & body',holds))
     if(study.id!=='curbside')parts.push(add(timing,'eyeFrames','Eyes',holds))
@@ -199,6 +204,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
 
   const controllers=gui.controllersRecursive()
   return function refresh(){
+    if(hands)hands.show(!settings.ragdoll)
     if(cast)cast.show(!views.solo)
     rhythm.show(settings.cardOrbit||settings.cameraRedraw)
     rhythm.name(settings.cardOrbit?'Orbit & redraw':'Camera redraw')

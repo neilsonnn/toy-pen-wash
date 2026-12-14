@@ -23,7 +23,7 @@ const aspectOf=study=>study.aspect??1456/816
 let referenceAspect,recording,reel=false
 const art=$('#art'), compare=$('#comparison'), original=$('#original')
 let renderer,current,settings,scene,orbit,refresh,views,gui,picker
-let turnaround,pendingScene
+let turnaround,pendingScene,disconnect
 let dirty=true,playing=true,lifting=false,portrait=false,failed=false
 let cameraMoved=false,seeking=false,viewTime=0
 let grab,reelGrab,notes,step=0,time=0,previous=0,split=50
@@ -91,6 +91,10 @@ function fail(error) {
 
 function change(){
   if(!settings)return
+  if(settings.sheet&&current.ref!==settings.sheet){
+    current.ref=settings.sheet
+    original.src=current.ref
+  }
   if(recording?.active&&(settings.topology||settings.lineOnly))ui.exitRecording()
   if(settings.lineOnly || settings.marks.length>=32)setLifting(false)
   if(scene.refit && scene.refit(settings.shape,settings.marks)){
@@ -115,6 +119,7 @@ function frameView(i,closeup=current.figureEdge!=null && current.id!=='bar'){
 }
 function resetCamera(){
   grab?.end()
+  scene.reset?.()
   frameView(0)
 }
 
@@ -127,8 +132,10 @@ function project(native=false){
   const inset=.04*Math.min(width,height)
   const pageHeight=Math.min(height-2*inset,(width-2*inset)/referenceAspect)
   const fit=height/pageHeight
-  const framed=current.ref&&!views?.solo
-  const minWidth=views?.solo?Math.max(views.minAspect,portrait?.75:.53):1.16
+  // Character sheets are a separate overlay. Let a playable camera
+  // fill the screen instead of letterboxing a landscape composition.
+  const framed=current.ref&&!views?.solo&&!scene.tick
+  const minWidth=views?.solo?Math.max(views.minAspect,portrait?.75:.53):scene.minAspect??1.16
   const scale=native?1:framed?fit:Math.max(1,minWidth/aspect)
   const span=current.span*scale
   if(camera.isOrthographicCamera){
@@ -164,7 +171,7 @@ function resize(){
 
 function prepareStudy(study){
   if(study.live)return
-  study.live=study.create()
+  study.live=study.loaded??study.create()
   const {scene,camera,target}=study.live
   const range=camera.isOrthographicCamera?1:camera.position.distanceTo(target)
   study.homeDistance=range
@@ -189,6 +196,7 @@ function switchStudy(study,fromReel=false) {
   if(current===study){refresh();return}
   if(!fromReel&&reel)ui.exitRecording()
   if(orbit){
+    disconnect?.()
     recording.exit()
     compare.hidden=true
     settings.drawing=0
@@ -256,6 +264,8 @@ function switchStudy(study,fromReel=false) {
   orbit.maxDistance=orbit.getDistance()*2.1
   orbit.minPolarAngle=.25
   orbit.maxPolarAngle=Math.PI-.25
+  disconnect=scene.connect?.(art,orbit)
+  if(scene.keydown)art.setAttribute('aria-label','WASD or arrows to walk, Shift to run, Space to jump or climb. J to hold hands, K for ragdoll, M for mannequins. Drag to orbit. Double-click to return to the start.')
   if(box){
     orbit.minAzimuthAngle=-.655
     orbit.maxAzimuthAngle=.655
@@ -304,7 +314,6 @@ function switchStudy(study,fromReel=false) {
     picker.refresh(current,settings)
     updateStudio()
   }
-  document.title=current.title+' · Pen & Wash'
   if(location.hash!=='#'+current.id)history.replaceState(null,'','#'+current.id)
   change()
 }
@@ -416,11 +425,15 @@ window.addEventListener('keydown',e=>{
   }
   if(e.target.matches('input:not(#reveal),select,textarea'))return
   if(e.target.id==='reveal'&&e.key.startsWith('Arrow'))return
-  if(e.key===' '&&e.target.matches('button'))return
+  if(scene.keydown?.(e)){e.preventDefault();return}
   const key=e.key.toLowerCase()
+  if(['p','m','j','k'].includes(key)&&e.repeat)return
   const i=studies.indexOf(current)
   const controls={
-    ' ':togglePlay,'0':resetCamera,f:picker.toggle,s:picker.togglePanel,h:picker.toggle,
+    p:togglePlay,'0':resetCamera,f:picker.toggle,s:picker.togglePanel,h:picker.toggle,
+    m:()=>{if(settings.mannequins!=null){settings.mannequins=!settings.mannequins;change()}},
+    j:()=>{if(settings.holdHands!=null&&!settings.ragdoll){settings.holdHands=!settings.holdHands;change()}},
+    k:()=>{if(settings.ragdoll!=null){settings.ragdoll=!settings.ragdoll;change()}},
     t:()=>{settings.topology=!settings.topology;change()},
     l:()=>{settings.lineOnly=!settings.lineOnly;change()},
     r:()=>{
@@ -469,6 +482,7 @@ function animate(now){
   if(failed)return
   const elapsed=previous?Math.min((now-previous)/1000,.1):0
   if(!lifting)turnaround?.(elapsed)
+  if(playing)scene.tick?.(elapsed,settings)
   if(playing&&!(reel&&scene.lab&&!scene.lab.physics))time+=elapsed
   previous=now
   if(!reel&&reelGrab)endGrabTrack()
@@ -529,6 +543,10 @@ async function selectStudy(id){
     const all=await studioStudies()
     if(pendingScene!==id)return
     study=all.find(s=>s.id===id)
+    if(study?.load){
+      study.loaded=await (study.loading??=study.load())
+      if(pendingScene!==id)return
+    }
   }
   if(!study&&current===studies[0])history.replaceState(null,'','#'+current.id)
   switchStudy(study??studies[0])
@@ -536,6 +554,7 @@ async function selectStudy(id){
 async function start(){
   renderer=await makeRenderer($('#gpu'),fail)
   gui=new GUI({width:252})
+  $('#scenes [data-scene="walk"]').hidden=!sceneList.some(s=>s.id==='walk')
   picker=makePicker(gui,ui)
   if(query.has('reel')){
     switchStudy(studies[0])

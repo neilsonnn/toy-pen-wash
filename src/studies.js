@@ -29,7 +29,9 @@ export const studies=[
 ]
 
 // Settings can list every scene before fetching any of the extra models.
+const walk=import.meta.env && import.meta.glob('./gasp/walk.js')['./gasp/walk.js']
 const extraScenes=[
+  ...(walk?[{id:'walk',title:'Walk together',load:()=>walk().then(m=>m.createWalk())}]:[]),
   {id:'suit',title:'Black suit'},
   {id:'platform',title:'Platform'},
   {id:'bar',title:'At the bar'},

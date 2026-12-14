@@ -27,8 +27,15 @@ const coupe=new URL('../reference/curbside.jpg',import.meta.url).href
 const clouds=new URL('../reference/cloud-sea.jpg',import.meta.url).href
 const koi=new URL('../reference/fish-eye.jpg',import.meta.url).href
 const hill=new URL('../reference/uphill.jpg',import.meta.url).href
+const sheets={Woman:new URL('../reference/sandals.jpg',import.meta.url).href,
+  Man:new URL('../reference/orange-shirt.jpg',import.meta.url).href}
 
 export const archive={
+  walk:{ref:sheets.Woman,sheets,scale:.67,paper:'#fffdf8',
+    figure:light(-42,52,'#897d9e','#fff8de',.76,.8,.035),
+    environment:light(-42,52,'#a59eb9','#fff7e5',.5,.8,.02),
+    style:{sheet:sheets.Woman,mannequins:false,holdHands:true,ragdoll:false,moveSpeed:.75,animationRhythm:'twos',redrawOffset:1.7,cast:1,
+      nib:.7,grain:.47,wet:.75,salt:.65,rough:.53,bleed:.53,breaks:.19,inkTint:.74,warp:.16,registration:.26}},
   suit:{ref:suit, scale:.0021, create:createSuit, paper:'#f5f2ee',
     figure:light(-49,31,'#9694cd','#dde1ff',.9,.83,.095),
     environment:light(-32,42,'#7480b4','#e1eff9'),

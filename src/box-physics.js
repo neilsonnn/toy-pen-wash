@@ -1,14 +1,13 @@
 import { Quaternion, Vector3 } from 'three'
+import { loadRapier } from './rapier.js'
 
 const timestep=1/120
 const zero=new Vector3()
 const low=new Vector3(-2,0,-2), high=new Vector3(2,4,2)
 const spinDrag=.52
-let rapier
 
 export async function createBoxPhysics(parts){
-  rapier??=import('@dimforge/rapier3d-compat').then(async R=>{await R.init();return R})
-  const R=await rapier
+  const R=await loadRapier()
   const world=new R.World({x:0,y:-9.81,z:0})
   world.timestep=timestep
   world.numSolverIterations=6

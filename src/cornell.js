@@ -10,7 +10,6 @@ const pencil=ink('#524051')
 const paper=paint('#fffae9',{region:'set',spec:.04})
 const roomSide=color=>paint(color,{region:'set',spec:.06})
 const plaster=(color,seed,unink=0)=>paint(color,{seed,unink,region:'detail',spec:.13,highlight:'#fffcf1'})
-const marine=paint('#386cc5',{region:'cloth',spec:1,highlight:'#ffffff'})
 const lamp=paint('#fffdf3',{region:'light',spec:0})
 
 // Tapered pen geometry along selected ridges. No strokes on the boundaries
@@ -84,6 +83,32 @@ function drawBlock(mesh,size){
   })
 }
 
+// Share the same edge strokes between the room and the walkable blocks.
+export function cornellBlock(name,size,center,turn,material){
+  const mesh=box(size,center,material,turn)
+  mesh.name=name
+  const detail=material.userData.ink===false?null:drawBlock(mesh,size)
+  return {mesh,size,detail}
+}
+
+export function cornellBall(radius,center,{ink=true}={}){
+  const marine=paint('#386cc5',{region:'cloth',spec:1,highlight:'#ffffff',ink})
+  const mesh=new T.Mesh(new T.SphereGeometry(radius,80,56),marine)
+  mesh.name='Ultramarine'
+  mesh.position.set(...center)
+  return {mesh,radius}
+}
+
+export function cornellSolids(){
+  const parts=[
+    cornellBlock('Tall block',[1.22,2.35,1.24],[-.867,1.175,-.5],-.365,plaster('#fff8e8',4.31,1)),
+    cornellBlock('Short block',[1.26,1.23,1.26],[.96,.615,.64],.377,plaster('#fff3d9',6.4))
+  ]
+  const radius=.525
+  parts.push(cornellBall(radius,[-.83,radius,1.067]))
+  return parts
+}
+
 export function createCornell(){
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(49.5,16/9,.045,55)
@@ -135,26 +160,13 @@ export function createCornell(){
       }
     }
   })
-  const parts=[]
-  const details=[]
-  function block(name,size,center,turn,material){
-    const mesh=box(size,center,material,turn)
-    mesh.name=name
-    details.push(drawBlock(mesh,size))
+  const parts=cornellSolids()
+  const details=parts.map(p=>p.detail).filter(Boolean)
+  const [tall,low,ball]=parts.map(p=>p.mesh)
+  for(const {mesh} of parts){
     scene.add(mesh)
-    parts.push({mesh,size})
-    return mesh
+    markDelayed(mesh)
   }
-  const tall=block('Tall block',[1.22,2.35,1.24],[-.867,1.175,-.5],-.365,plaster('#fff8e8',4.31,1))
-  const low=block('Short block',[1.26,1.23,1.26],[.96,.615,.64],.377,plaster('#fff3d9',6.4))
-  const radius=.525
-  const ball=new T.Mesh(new T.SphereGeometry(radius,80,56),marine)
-  ball.name='Ultramarine'
-  ball.position.set(-.83,radius,1.067)
-  scene.add(ball)
-  parts.push({mesh:ball,radius})
-
-  for(const {mesh} of parts)markDelayed(mesh)
   const lab={parts,walls,panel,tall,low,ball}
   const ready=createBoxPhysics(parts).then(physics=>{lab.physics=physics})
   function update(time,dt,settings,view=camera){

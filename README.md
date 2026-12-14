@@ -1,10 +1,28 @@
 # Pen & Wash
 
-Explore fifteen live Three.js studies in pen and watercolor. Start with the Cornell box, then switch to Blue Boss or Mob Boss. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
+Explore live Three.js studies in pen and watercolor. Start with the Cornell box, then switch to Blue Boss or Mob Boss. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
 
 Run `npm ci` and `npm run dev`, then open [the studio](http://127.0.0.1:5327/) in a browser with WebGPU and hardware acceleration enabled. Use localhost or HTTPS. `npm test` checks shared rendering, camera, timing and physics behavior. `npm run build` creates the static site in `dist`.
 
-The top-left picker features three studies. **Settings → Scene** opens all fifteen. The extra twelve load on demand. Each scene uses its own reference JPEG except Cornell, which uses live linework for comparison.
+The top-left picker includes Cornell, Blue Boss, Mob Boss and, when GASP-TS is installed, Walk. **Settings → Scene** opens the rest on demand. Each scene uses a reference JPEG except Cornell, which uses live linework for comparison.
+
+## Walk together
+
+With access to [GASP-TS](https://github.com/neilsonnn/gasp-ts), clone it next to this checkout and run `npm run setup:gasp` before starting Vite or building. For another location use `npm run setup:gasp -- /path/to/gasp-ts`. The tested revision is `41e02131d500722290917d4e1b8907efae670a34` (v0.3.0). Re-run setup after pulling GASP-TS.
+
+Setup uses the upstream packager for the mannequin and 942 sequences. It stages the runtime and animation data in the ignored `src/gasp` directory. **Keep builds with the animation pack private.** The runtime and sample assets have separate license notices. For a gallery build without the pack, use a clean checkout and skip setup.
+
+Open [Walk together](http://127.0.0.1:5327/#walk) or choose **Walk** in the top-left picker. Move her with **WASD** or the **arrow keys** and hold **Shift** to run. Press **Space** to jump or climb. Hold it to catch a ledge in the air. Walk into a blue ball to roll it, or hold **Space** as you approach a cube to climb it. The isometric camera stays put. Drag to orbit, scroll to zoom toward the pointer and right-drag to pan. On touchscreens, drag on the left to move, drag on the right to orbit and tap to jump. **0** brings the pair and the camera home.
+
+- **J** toggles **Hold hands**, initially on. He trails her by about a stride and reacts six simulation ticks later. Their arms straighten as she pulls. With hands free he finds his own route across the blocks.
+- **K** toggles **Ragdoll**. She keeps her grip while his body swings and collides with the level. Press **K** again to stand him up beside her and restore the previous hand setting.
+- **M** switches between the Blender characters and their GASP mannequins. All three switches are also in **Settings**, along with **Walk / run ×** and **Reference sheet**.
+
+Walking and running default to 0.75× GASP's normal ground speed. Both walkers use motion matching and Rapier at 60 Hz. The mannequins drive the Blender rigs through world-space joint rotations. Each foot finds the surface of its own step. The renderer holds each complete pose, including its world position, for two frames on the 24 fps timeline, giving 12 drawings per second. The Blender test actions stay in the editable files. The exported meshes contain no animation clips.
+
+The editable armatures are in [woman.blend](blender/woman.blend) and [man.blend](blender/man.blend). To regenerate both Blender files and their GLBs from source, run `blender -b --factory-startup --python-exit-code 1 -P blender/build.py -- woman man` with Blender 4.4. This overwrites both files and their exports under `src/walkers`.
+
+Shape her jaw, cheeks, bridge and eyelids in [portrait.py](blender/portrait.py). His profile and draped shirt are in [man.py](blender/man.py). The eye layers close along a shared curve. The ponytail, earrings, fringes, collar and shirt panels respond to movement at their attachment points. Tune their spring rates, damping and limits in [walk-springs.js](src/walk-springs.js).
 
 ## Compare a drawing
 
@@ -30,6 +48,7 @@ Choose a study under **Settings → Scene** or open a link below. The main picke
 
 | Study | What to try |
 | --- | --- |
+| [Walk together](http://127.0.0.1:5327/#walk) | With [GASP-TS installed](#walk-together), climb five separate cubes and roll three blue balls or try dragging him up a ledge with **K**. |
 | [Black suit](http://127.0.0.1:5327/#suit) | Orbit the seated and looking-back poses. Both use the same mesh data with independent 39-bone rigs. |
 | [Platform](http://127.0.0.1:5327/#platform) | Follow the moving light across the columns and floor. The camera has a limited orbit inside the station. |
 | [At the bar](http://127.0.0.1:5327/#bar) | Choose **From the stools** or **From the taps**, then isolate Mina with **Model · At the counter**. |
@@ -45,7 +64,7 @@ Choose a study under **Settings → Scene** or open a link below. The main picke
 
 Commando, Blue hour and Curbside are early blockouts. The [scene plan](SCENES.md) covers what exists, the next modeling pass and how to check each shot.
 
-Open [the train at the platform](http://127.0.0.1:5327/?t=11.5#last-train) or [the boss glancing sideways](http://127.0.0.1:5327/?t=4.5#boss) to inspect a held frame. Orbit freely or press **Space** to continue. The `t` parameter selects seconds on the 24 fps timeline in any study except the physics room.
+Open [the train at the platform](http://127.0.0.1:5327/?t=11.5#last-train) or [the boss glancing sideways](http://127.0.0.1:5327/?t=4.5#boss) to inspect a held frame. Orbit freely or press **P** to continue. The `t` parameter selects seconds on the 24 fps timeline in any study except the physics room.
 
 ### Recording
 
@@ -53,7 +72,7 @@ Open [the train at the platform](http://127.0.0.1:5327/?t=11.5#last-train) or [t
 
 - **Reference**, **Watercolor** and **Clay AO** show the percentage of the frame occupied by each layer. Dragging a slider takes over from the automatic wipe. Cornell uses **Linework** for the first layer. **Clay AO** is available for manual inspection only.
 - **Loop** plays just the current study. **Seconds** sets the duration of that loop. Cornell stays interactive in this mode. The other studies cycle between reference and watercolor.
-- Press **F** to hide or show the controls, **Space** to pause, and **Esc** to return to the full-window studio. Recordings belong in the ignored local proofs folder.
+- Press **F** to hide or show the controls, **P** to pause, and **Esc** to return to the full-window studio. Recordings belong in the ignored local proofs folder.
 - [Clay AO](src/clay.wgsl) shades the same posed geometry with neutral studio lighting. It estimates occlusion from depth samples around each visible surface. Offscreen shapes cannot contribute to those samples. Cornell also uses the actual distance to each moving solid to ground the sphere and blocks.
 
 ### Character models
@@ -94,10 +113,12 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 | **R** | Toggle the reference overlay or the Cornell box labels. |
 | **T** / **L** | Toggle topology / line art only. Topology takes precedence. |
 | **G** | Toggle the unpainted vignette. |
-| **Space** | Pause or resume playback. |
+| **Space** | Jump or climb in Walk together. |
+| **J** / **K** / **M** | Hold hands, toggle ragdoll or show the GASP mannequins in Walk together. |
+| **P** | Pause or resume playback. |
 | **,** / **.** | Pause and step backward / forward on the 24 fps timeline. Physics only steps forward. |
 | **D** / **B** | Switch Cornell lighting / restore the three solids. |
-| **S** | Open or close Settings. |
+| **S** | Open or close Settings. In Walk together, S moves backward and the sliders button opens Settings. |
 | **F** or **H** | Hide or show the drawing controls. |
 | **Esc** | Release a grabbed solid, leave paint lifting, dismiss comparison, restore hidden controls or close Settings. |
 
@@ -107,7 +128,7 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 
 **Poses** sets animation timing independently of **Orbit & redraw**. The defaults advance the pose every three frames and sample the camera every four. When the sampled transform changes, the whole scene gets fresh ink and watercolor. **Card orbit** holds the viewing angle of marked objects between these samples. The pivot follows the camera in position and scale so a glass stays on the counter. **Animation → Lock position** pins the entire projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#boss) and [free orbit](http://127.0.0.1:5327/?cards=0#boss). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Night out](http://127.0.0.1:5327/?cards=stutter#night).
 
-In **Night out**, the five performers and eleven small objects on the counter hold their angle. The room and alley respond to every camera move and share each new ink and wash exposure with the performers. Poses, eyes, hands and lamplight run on threes for 96 drawings in each 12-second loop. Compare [the first sip](http://127.0.0.1:5327/?t=2.5#night), [the bartender turning](http://127.0.0.1:5327/?t=5.75#night) and [the regular drinking](http://127.0.0.1:5327/?t=7.75#night). Press **Space** to resume from a held drawing.
+In **Night out**, the five performers and eleven small objects on the counter hold their angle. The room and alley respond to every camera move and share each new ink and wash exposure with the performers. Poses, eyes, hands and lamplight run on threes for 96 drawings in each 12-second loop. Compare [the first sip](http://127.0.0.1:5327/?t=2.5#night), [the bartender turning](http://127.0.0.1:5327/?t=5.75#night) and [the regular drinking](http://127.0.0.1:5327/?t=7.75#night). Press **P** to resume from a held drawing.
 
 The scene uses forced perspective. The noodle stand, counter and two people in the doorway are built at a smaller scale to keep the lane deep in the wide lens. The cool light under the awning and the warmer doorway wash follow the surfaces when you orbit.
 

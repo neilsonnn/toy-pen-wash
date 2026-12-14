@@ -18,7 +18,8 @@ export function paint(hex, options={}) {
   const bright=highlight!=null?color(highlight):base.clone().lerp(color('#fff4eb'),.8)
   // Encode the pen pressure at an overlap, leaving room for the
   // hand-drawn stencil (0) and open paper (1) in the contour guide.
-  const overlap=.125+.375*T.MathUtils.clamp(options.seamInk??1,0,1)
+  const overlap=options.ink===false?0:.125+.375*T.MathUtils.clamp(options.seamInk??1,0,1)
+  m.userData.ink=options.ink!==false
   m.name=region+' / '+hex
   m.userData.region=region
   m.userData.glaze=!!options.glaze

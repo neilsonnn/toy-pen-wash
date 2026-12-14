@@ -41,6 +41,7 @@ export function makePicker(gui,ui){
     get hidden(){return tools.hidden},
     get expanded(){return settings.getAttribute('aria-expanded')==='true'},
     refresh(study,style){
+      settings.title=study.live.keydown?'Settings':'Settings (S)'
       for(const button of choices)button.setAttribute('aria-pressed',String(button.dataset.scene===study.id))
       picker.classList.toggle('linework',!study.ref)
       const bg=study.live.scene.background
