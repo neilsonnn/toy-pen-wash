@@ -48,7 +48,9 @@ export function makePicker(gui,ui){
       }
       reset.title=label+(interaction?' · B to refill and clean without moving the camera':' (0)')
       reset.setAttribute('aria-label',label)
+      settings.title=study.live.keydown?'Settings':'Settings (S)'
       menu.value=study.id
+      tools.querySelector('#scene-menu span').dataset.caption=menu.value?'':study.title
       for(const name of choices)name.classList.toggle('active',name.dataset.scene===study.id)
       const bg=study.live.scene.background
       // Full-bleed skies and canopies can cross the picker as we orbit.

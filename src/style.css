@@ -73,6 +73,12 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
   width:clamp(74px,24vw,112px);height:44px;flex:none
 }
 #scene-menu span{flex:1;min-width:0}
+#scene-menu span[data-caption]:not([data-caption=""])::after{content:attr(data-caption);font:italic 20px Georgia,serif}
+.walk-hint{
+  position:fixed;bottom:calc(3vh + env(safe-area-inset-bottom));left:var(--left);
+  right:calc(var(--right) + 48px);pointer-events:none;
+  color:#514653;font:italic 15px Georgia,serif;text-shadow:0 1px 5px white
+}
 #scene-menu span svg{width:100%;max-height:30px}
 #scene-menu span svg:not(.active){display:none}
 #scene-menu>svg{width:13px;color:var(--accent);stroke-width:2}

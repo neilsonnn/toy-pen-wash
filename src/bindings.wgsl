@@ -32,7 +32,7 @@ struct Frame {
   // Fixed pigment boundary in world coordinates, measured in frame heights
   plane: vec4f,
   fromLight: mat4x4f,
-  // Lighting (-2 world sun, -1 pigment shadows, 0 studio, 1 optics, 2/3 room),
+  // Lighting (-3 Walk, -2 world sun, -1 pigment shadows, 0 studio, 1 optics, 2/3 room),
   // shadow load, depth bias and diffusion (drop distortion in Coffee).
   lighting: vec4f,
   // follow surfaces, patch scale, vignette, broad background wash

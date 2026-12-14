@@ -9,7 +9,8 @@ fn surfaceSample(tex:texture_2d<f32>, input:Vertex, offset:vec2f, frequency:f32)
   let axis = abs(washDirection(input.axis));
   let weights = axis * axis * axis * axis;
   let w = weights / max(dot(weights, vec3f(1.0)), 0.0001);
-  let p = input.rest * (frame.mode.w * frequency);
+  let pavement=frame.lighting.x==-3. && draw.dark.w==4.;
+  let p = select(input.rest,input.world,pavement) * (frame.mode.w * frequency);
   return textureSampleLevel(tex, washSampler, p.yz + offset, 0.0) * w.x
        + textureSampleLevel(tex, washSampler, p.zx + offset, 0.0) * w.y
        + textureSampleLevel(tex, washSampler, p.xy + offset, 0.0) * w.z;
@@ -513,6 +514,27 @@ fn wash(input: Vertex) -> Deposit {
   // .375 tags anatomical surfaces for the optional contact glaze.
   // Include rigid head-mounted skin as well as the skinned body.
   let figure=(draw.params.x>.5 || region==0u) && frame.flow.z==0. && frame.lighting.x<2.;
+  if(frame.lighting.x==-3. && region==4u && draw.base.w>0. && (draw.model*vec4f(input.axis,0.)).y>.9){
+    // Carry the sheet's pencil joints across every walkable top. The
+    // sides keep their face shading and the upper edges keep their ink.
+    let dist=length(input.view);
+    let far=smoothstep(15.,24.,dist);
+    let p=input.world.xz;
+    let w=.00082*dist;
+    let jitter=.004*sin(8.*p.yx+sin(11.*p.yx))+.0018*sin(37.*p.yx);
+    let joint=abs(fract((p+jitter)/1.65+.5)-.5)*1.65;
+    let lift=sin(p.yx*4.+sin(2.1*p.yx)+2.*floor((p+.825)/1.65));
+    let dash=(1.-smoothstep(vec2f(.0),vec2f(w+.0016),joint))*smoothstep(vec2f(-.47),vec2f(.84),lift);
+    let stain=saturate(dot(dash,vec2f(.24,.19))+marks.r*.028);
+    col=mix(col,vec3f(.21,.25,.37),stain);
+    col=mix(col,frame.paper.rgb,far);
+    // The floor is open paper in the contour guide. Lift the nib well
+    // before the far clip so its boundary never outlines the horizon.
+    let margin=min(input.pos.xy,frame.screen.xy-input.pos.xy);
+    if(draw.model[3].y<0.){
+      seam=select(1.,0.,dist>32.||abs(input.view.z)<.18||min(margin.x,margin.y)<1.);
+    }
+  }
   let wetEdge=select(select(1.,.5+.5*contact,frame.flow.z==0.),.375,figure);
   return Deposit(vec4f(saturate(col),seam),vec4f(edge,coverage,select(wetEdge,.25,cutLip)),relief);
 }
@@ -554,6 +576,14 @@ fn castWash(c:vec3f,world:vec3f,marks:vec4f,normal:vec3f,region:u32)->vec3f {
     let pool=depth*(1.-smoothstep(.48,.95,depth));
     let wet=mix(c,dye,saturate(weight*inside*(.94+marks.r*.34)));
     return wet*(1.-.24*pool*weight);
+  }
+  if(frame.lighting.x==-3.){
+    // The sun prints the live silhouettes in dilute cerulean on dry paper.
+    if(region==4u){
+      let pool=vec3f(.48,.69,.87)+.14*marks.b+.09*marks.g;
+      return mix(color,pool,saturate(depth*weight));
+    }
+    return color*(1.-vec3f(.135,.11,.075)*depth*weight);
   }
   let falloff=vec3f(.21,.31,.28);
   return color*(1.-falloff*depth*weight);

@@ -264,6 +264,7 @@ export async function makeRenderer(canvas,onLoss) {
   const castGroup=lightGroup(fixed)
   const opticalPasses=new WeakMap()
   let opticalView,opticalGroup
+  const sun=new T.OrthographicCamera(-13,13,13,-13,.1,36)
   const softbox=new T.OrthographicCamera(-1650,1650,1400,-1400,10,11800)
   const meshes=new WeakMap(),rigs=new WeakMap(),decals=new WeakMap()
   const alignment=device.limits.minUniformBufferOffsetAlignment
@@ -361,6 +362,14 @@ export async function makeRenderer(canvas,onLoss) {
     // Use the same world-space sun for surface shading and the depth map.
     const lighting=study.worldLight?-2:study.pigmentShadows?-1:0
     frame.set([lighting,settings.cast,.00023/softbox.zoom,1.2],268)
+    const focus=study.live?.shadowFocus
+    if(focus){
+      sun.position.fromArray(frame,48).multiplyScalar(18).add(focus)
+      sun.lookAt(focus)
+      sun.updateMatrixWorld()
+      matrix.multiplyMatrices(sun.projectionMatrix,sun.matrixWorldInverse).toArray(frame,252)
+      frame.set([-3,settings.cast,.00024,1.2],268)
+    }
     if(study.id==='cornell'){
       frame[268]=settings.dark?3:2
       frame.set([settings.sourceSize,settings.power,settings.bounce,0],336)

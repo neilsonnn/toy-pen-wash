@@ -18,9 +18,9 @@ const environmentPaper={
 
 // Let each large environment keep its light and lens with its model.
 // Only its name, comparison JPEG and lazy import belong in the gallery.
-function environment(id,title,load,{darkSky=false}={}){
+function environment(id,title,ref,load,{darkSky=false}={}){
   return {id,title,darkSky,worldLight:true,openingPose:true,paperDefaults:environmentPaper,
-    ref:new URL(`../reference/${id}.jpg`,import.meta.url).href,
+    ref,
     async load(){
       const m=await load()
       return {create:m.default,style:m.style,
@@ -36,7 +36,7 @@ export const studies=[
     environment:light(0,75,'#948fa9','#fff7df',.88,.78,.15),
     style:{cast:1,nib:.7,grain:1.02,wet:1.19,rough:1.05,scrawl:.81,warp:.75,breaks:.25,bleed:1.05,underwash:1.27,registration:.78,
       dark:true,blackWash:1,leftCut:0,unpaint:0,sourceSize:1,power:1,bounce:1,notes:false}},
-  environment('hillside','Hillside',()=>import('./hillside.js')),
+  environment('hillside','Hillside',new URL('../reference/hillside.jpg',import.meta.url).href,()=>import('./hillside.js')),
   {id:'blue-boss',title:'Blue boss',ref:portrait,scale:.0017,load:()=>import('./blue-boss.js').then(m=>({create:m.blueBoss})),paper:'#fbfaf7',
     figure:light(-39,23,'#a5b3c8','#d8ecfc',.88,.57,.04),
     style:{worldCut:.058,clipSpace:'world',bottomCut:.04,clipRough:0,clipModels:true,surfaces:.36,
@@ -53,8 +53,8 @@ export const studies=[
     style:{cardOrbit:false,cast:1,nib:.8,density:1.09,inkTint:.6,grain:.59,paperPickup:.55,wet:.57,rough:.57,
       scrawl:.85,warp:.61,breaks:.07,bleed:.46,underwash:.56,registration:.3,
       pooling:.75,backwash:1.5,brushSize:1.3}},
-  environment('nightroom','Night room',()=>import('./nightroom.js'),{darkSky:true}),
-  environment('neon','Neon',()=>import('./neon.js'),{darkSky:true}),
+  environment('nightroom','Night room',new URL('../reference/nightroom.jpg',import.meta.url).href,()=>import('./nightroom.js'),{darkSky:true}),
+  environment('neon','Neon',new URL('../reference/neon.jpg',import.meta.url).href,()=>import('./neon.js'),{darkSky:true}),
   {id:'smoker', title:'Smoker', ref:boss,scale:.0017,load:()=>import('./boss.js').then(m=>({create:m.createBoss,sections:m.bossSections})),paper:'#fffefe',
     figure:light(-33,29,'#bb8270','#fff1cf',.78,.65,-.08),
     // Sixteen heights across the drawing, relative to the paper cut.

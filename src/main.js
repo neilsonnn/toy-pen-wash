@@ -39,7 +39,7 @@ const closeSeconds=.29,openSeconds=.31
 let incoming=null,wipeProgress=0
 const edgeAmount=()=>current.paperDefaults ? .08 : .28
 let renderer,current,settings,scene,orbit,refresh,views,gui,picker
-let turnaround,selection=0
+let turnaround,disconnect,selection=0
 let dirty=true,playing=true,lifting=false,portrait=false,failed=false
 let cameraMoved=false,seeking=false,viewTime=0
 const clock=createFrameClock()
@@ -107,6 +107,10 @@ function fail(error) {
 
 function change(){
   if(!settings)return
+  if(settings.sheet&&settings.sheet!==current.ref){
+    current.ref=settings.sheet
+    original.src=current.ref
+  }
   if(recording?.active&&(settings.topology||settings.lineOnly))ui.exitRecording()
   if(settings.lineOnly || settings.marks.length>=32)setLifting(false)
   if(scene.refit && scene.refit(settings.shape,settings.marks)){
@@ -161,7 +165,7 @@ function project(native=false){
   const minHeight=scene.maxVerticalFov?height*current.span/(2*Math.tan(scene.maxVerticalFov*Math.PI/360)):0
   const pageHeight=Math.max(minHeight,Math.min(height-2*inset,(width-2*inset)/referenceAspect))
   const fit=height/pageHeight
-  const framed=current.ref&&!views?.solo
+  const framed=current.ref&&!views?.solo&&!scene.tick
   const minWidth=views?.solo?Math.max(views.minAspect,portrait?.75:.53):scene.minAspect??1.16
   const scale=native?1:framed?fit:Math.max(1,minWidth/aspect)
   const span=current.span*scale
@@ -218,6 +222,7 @@ function switchStudy(study,fromReel=false) {
   if(current===study){refresh();return}
   if(!fromReel&&reel)ui.exitRecording()
   if(orbit){
+    disconnect?.()
     recording.exit()
     compare.hidden=true
     settings.drawing=0
@@ -296,6 +301,8 @@ function switchStudy(study,fromReel=false) {
     notes=makeBoxNotes(art,scene,settings,change)
   }
   orbit.update()
+  disconnect=scene.connect?.(art,orbit)
+  if(import.meta.env.WALK_ENABLED&&scene.keydown)art.setAttribute('aria-label','WASD or arrows to walk, Shift to run, Space to jump or climb. J to hold hands, K for ragdoll, M for mannequins. Drag to orbit.')
   disposeZoom=installLensZoom(art,orbit,()=>grab?.end())
   if(interaction)grab=grabControls(art,scene,settings,orbit,()=>!reel&&!lifting)
   orbit.saveState()
@@ -453,11 +460,15 @@ window.addEventListener('keydown',e=>{
   }
   if(e.target.matches('input:not(#reveal),select,textarea'))return
   if(e.target.id==='reveal'&&e.key.startsWith('Arrow'))return
+  if(scene.keydown?.(e)){e.preventDefault();return}
   const key=e.key.toLowerCase()
   if(['p','m','j','k'].includes(key)&&e.repeat)return
   const i=studies.indexOf(incoming??current)
   const controls={
     p:togglePlay,'0':resetCamera,f:picker.toggle,s:picker.togglePanel,h:picker.toggle,
+    m:()=>{if(settings.mannequins!=null){settings.mannequins=!settings.mannequins;change()}},
+    j:()=>{if(settings.holdHands!=null&&!settings.ragdoll){settings.holdHands=!settings.holdHands;change()}},
+    k:()=>{if(settings.ragdoll!=null){settings.ragdoll=!settings.ragdoll;change()}},
     t:()=>{settings.topology=!settings.topology;change()},
     l:()=>{settings.lineOnly=!settings.lineOnly;change()},
     r:()=>{
@@ -544,6 +555,7 @@ function animate(now){
   const elapsed=clock.tick(now,settings.globalSync)
   if(elapsed==null){requestAnimationFrame(animate);return}
   if(!lifting)turnaround?.(elapsed)
+  if(playing)scene.tick?.(elapsed,settings)
   if(playing&&!(reel&&scene.lab&&!scene.lab.physics))time+=elapsed
   const wasWiping=wipeProgress>0
   let cut=0
@@ -608,7 +620,13 @@ function animate(now){
   }
   requestAnimationFrame(animate)
 }
+// The experiment is addressable by hash only. Keep it out of both
+// selectors, gallery shortcuts, preloads and the public reel.
+const walk=import.meta.env.WALK_ENABLED&&{
+  id:'walk',title:'Walk',load:()=>import('./walk.js').then(m=>m.loadWalk())
+}
 function studyFor(id){
+  if(id==='walk'&&walk)return walk
   // Preserve existing links when a scene is renamed.
   if(id==='boss')id='smoker'
   if(id==='audio')id='tapedeck'

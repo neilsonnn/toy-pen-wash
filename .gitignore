@@ -12,3 +12,12 @@ dist/
 !/reference/nightroom.jpg
 !/reference/hillside.jpg
 !/reference/neon.jpg
+
+# Local experiments and legacy GASP copies must stay outside Git.
+.env.local
+/src/gasp/
+/gasp-ts/
+/public/gasp-ts-*
+/public/mannequin/
+*.blend[0-9]*
+__pycache__/

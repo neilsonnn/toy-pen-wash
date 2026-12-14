@@ -21,6 +21,12 @@ Open [toy-pen-wash](http://127.0.0.1:5327/) and choose a study in the top-left p
 
 Run `npm test` to check the engine or `npm run build` to generate the static gallery in `dist/`. Serve it over HTTPS or localhost for WebGPU. Use `npm run preview` to check the build locally.
 
+## Experimental Walk
+
+Walk is a local experiment, hidden from both scene selectors and excluded from production builds. The scene and its custom Blender characters live here. The GASP runtime and motion data stay in a separate sibling checkout at `../gasp-ts`.
+
+If you have that checkout with `dist/mannequin/embedded-assets.js` built, set `PEN_WASH_WALK=1` in the ignored `.env.local` file here. Restart `npm run dev` and open [Walk](http://127.0.0.1:5327/#walk) directly. Keep this dev server on localhost because it serves the sibling files. Use **WASD** to walk, **Shift** to run and **Space** to jump or climb.
+
 ## Compare a drawing
 
 Tap the handwritten name in the upper left to choose a scene. The comparison slider sits at the top between the scene menu and **Reset view**. The sliders icon in the upper right opens **Settings**, where you can toggle **Slow physics**. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.

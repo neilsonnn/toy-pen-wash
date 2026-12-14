@@ -16,7 +16,14 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const action=(panel,title,fn)=>panel.add({run:fn},'run').name(title)
   const choices=list=>Object.fromEntries(list.map((title,i)=>[title,i]))
 
-  gui.add(ui,'scene',scenes).name('Scene')
+  if(!scene.tick)gui.add(ui,'scene',scenes).name('Scene')
+  if(import.meta.env.WALK_ENABLED&&study.sheets){
+    add(gui,'mannequins','GASP mannequins')
+    add(gui,'holdHands','Hold hands')
+    add(gui,'ragdoll','Ragdoll (K)')
+    range(gui,'moveSpeed','Walk / run ×',.75,1,.05)
+    add(gui,'sheet','Reference sheet',study.sheets)
+  }
   add(gui,'topology','Topology')
   if(views.list.length)gui.add(ui,'view',choices(['Reference',...views.list.map(([name,,aim])=>aim?name:'Model · '+name)])).name('View')
   const cast=study.id==='smoker'&&add(gui,'supportingPortraits','Side portraits')
@@ -115,7 +122,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const motion=add(timing,'repaintMotion','Repaint moving objects')
   range(timing,'redrawOffset','Redraw offset ×',0,20,.25)
   const parts=[]
-  if(study.figure&&!notes){
+  if(study.figure&&!notes&&!scene.tick){
     const holds={'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,Smooth:0}
     if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='smoker'?'Ember':'Head & body',holds))
     parts.push(add(timing,'eyeFrames','Eyes',holds))
