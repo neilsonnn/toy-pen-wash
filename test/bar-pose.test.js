@@ -27,6 +27,10 @@ test('the bar pose holds chin, wrists and elbows in place while the gaze moves',
     scene.updateMatrixWorld(true)
     assert(head.localToWorld(contact.clone()).distanceTo(pivot)<1e-5)
     joints.forEach((o,i)=>assert(position(o).distanceTo(rest[i])<1e-5))
+    for(const joint of [bone('Earring'),bone('Earring opposite')]){
+      const axis=new Vector3().fromArray(joint.userData.hangingAxis).transformDirection(joint.matrixWorld)
+      assert(axis.y<-.996,'pendant followed the head tilt')
+    }
     const furthest={Left:0,Right:0}
     for(let i=0;i<skinIndex.count;i++){
       const side=sides[skinIndex.getX(i)]

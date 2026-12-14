@@ -16,7 +16,7 @@ fn lightBlocked(p:vec3f,d:vec3f,h:vec4f)->f32 {
   return smoothstep(-.004,.012,end-start);
 }
 
-fn roomLight(input:Vertex, N:vec3f, V:vec3f, marks:vec4f, region:u32) -> vec3f {
+fn roomLight(input:Vertex, N:vec3f, V:vec3f, marks:vec4f, region:u32) -> vec4f {
   let p=input.world;
   let n=(vec4f(N,0.)*frame.view).xyz;
   let eye=(vec4f(V,0.)*frame.view).xyz;
@@ -92,5 +92,9 @@ fn roomLight(input:Vertex, N:vec3f, V:vec3f, marks:vec4f, region:u32) -> vec3f {
     color+=bounce*spill*vec3f(.41,.44,.38);
     color+=vec3f(.06,.105,.21)*rim;
   }
-  return mix(color,mix(draw.bright.xyz,glint.xyz,.53),saturate(shine));
+  // Keep a contact term independent of the pigments and lamp. A sphere
+  // hides its contact point from a front-facing depth buffer.
+  let footing=select(.0,.29*exp(-7.*max(.0,corner)),!wall);
+  let ambient=contact*(1.-footing);
+  return vec4f(mix(color,mix(draw.bright.xyz,glint.xyz,.53),saturate(shine)),ambient);
 }

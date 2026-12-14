@@ -27,10 +27,23 @@ const skull=[
   [165,121,101,0,-100,0,23],[183,79,69,0,-62,0,23],[200,.02,0,0,0,0,23]
 ]
 const curves=profile(skull)
-const rowAt=y=>[y,...curves(y)]
+// Sample the broader cheek on its own intervals. The closely spaced
+// nose stations should not produce transverse creases below the socket.
+const cheekCurve=profile([[-190,100,46],[-180,109,30],[-170,113,23],
+  [-151,117.7,17],[-129,123,13],[-111,125,9],[-94,129,6],[-67,138.5,0],
+  [-40,136.6,-2],[-18,138,-2],[-9,139,-1],[15,138,0]])
+function rowAt(y){
+  const values=curves(y)
+  if(y>-180 && y<-9){
+    const [width,side]=cheekCurve(y)
+    values[0]=width
+    values[2]=side
+  }
+  return [y,...values]
+}
 // The zygomatic arch is widest just under the far socket. The two
 // cheeks meet the jowl at slightly different heights.
-const cheekWidth=profile([[-179,0],[-138,7.9],[-104,9],[-62,5],[-43,9],[-29,13.7],[-18,11],[-1,1.4],[7,0]])
+const cheekWidth=profile([[-179,0],[-138,7.9],[-114,8.4],[-68,6],[-43,10],[-29,13.7],[-18,11],[-1,1.4],[7,0]])
 function cheekX(x,y,z) {
   const t=T.MathUtils.smoothstep(abs(x),50,106)*T.MathUtils.smoothstep(z,14,87)
   return x+Math.sign(x)*t*cheekWidth(y)[0]*(x>0?.82:1.02)
@@ -54,6 +67,10 @@ function reliefY(x,y,z) {
   const ledge=smoothstep(z,160,174)*(1-smoothstep(z,171,205))
   return y+20.9*ledge*base*(1-smoothstep(abs(x),19,32))
 }
+// The profile contains the lip roll. Let that relief fall away at the
+// mouth corners so it cannot continue as rings across the masseters.
+const jawEnvelope=profile([[-213,180],[-202,181],[-180,174],[-158,166],
+  [-133,161],[-111,154],[-89,152],[-74,148]])
 function faceZ(row,x){
   const [y,w,front,side,,nose,bridge]=row
   const X=abs(x), t=X/w
@@ -67,15 +84,18 @@ function faceZ(row,x){
   const philtrum=bell(x,8)*bell(y+115,12)
   const mouth=bell(x,59)*bell(y+132,26)
   const lip=bell(x,21)*(11.8*bell(y+121,5)+16.84*bell(y+112,9.73))
+  const seal=bell(x+8,19)*(4*bell(y+138,5)+2*bell(y+125,4)+3*bell(y+133,4))
   const pouch=bell(X-61,35)*bell(y-7,9)
   const sulcus=bell(X-41+.548*(y+56),6.5)*bell(y+101,51)
-  const base=side+(front-side)*Math.pow(sat(1-t**2.52),.51)
+  const cheek=T.MathUtils.smoothstep(X,6,67)
+  const plane=y>-213 && y<-74?mix(front,jawEnvelope(y)[0],cheek):front
+  const base=side+(plane-side)*Math.pow(sat(1-t**2.52),.51)
   const jaw=bell(y+193,29)
-  const lower=bell(y+150,9)
+  const lower=bell(y+150,26)
   const pinch=sat(t)**2
-  const chinPlane=jaw*(27*pinch+9*bell(X-53,17))+lower*22*pinch
+  const chinPlane=jaw*(27*pinch+9*bell(X-53,17))+lower*4*pinch
   return base+(1-t**8)*(-chinPlane+(nose+crook*2.72-1.12*tip+4.65*bell(y+93,11))*exp(-((dorsal/bridge)**3.22))+ala*23-9.3*sockets+
-    (x<0?39.4:29.1)*maxilla+4.9*mouth+lip+1.3*ridge+4.1*pouch+1.7*tip-3*philtrum-2.12*sulcus)
+    (x<0?39.4:29.1)*maxilla+4.9*mouth+lip+seal+1.3*ridge+4.1*pouch+1.7*tip-3*philtrum-2.12*sulcus)
 }
 export function scalpSurface(a,y,d=0) {
   const row=rowAt(y),x=sin(a)*row[1],t=cos(a)
@@ -83,7 +103,9 @@ export function scalpSurface(a,y,d=0) {
   return [cheekX(x,y,z)+sin(a)*d,reliefY(x,y,z),z+d*t]
 }
 
-export const complexion=paint('#ffdfbc',{region:'skin',shadow:'#efb79d',spec:.085})
+// Anchor the brush pickup so the palette can change without moving the grain.
+export const complexion=paint('#fddbc0',{region:'skin',shadow:'#f9bc9d',spec:.085,seed:211.831745})
+export const sleepingComplexion=paint('#ffdfbc',{region:'skin',shadow:'#efb79d',spec:.085})
 export function face(w,m={}){
   const {bind,mesh,line}=w
   const nose=m.nose??1, jaw=m.jaw??1, width=m.bridge??1
@@ -98,7 +120,20 @@ export function face(w,m={}){
   }
   const map=(a,y,d=0)=>warp(...scalpSurface(a,y,d))
   const depth=(x,y)=>fp(x,y)[2]
-  bind('Head')
+  // The skin, crease ink and prop all use this point on the fitted face.
+  const crease=[-8,-130]
+  const contact=fp(...crease)
+  w.joints.Head.userData.lipContact=contact
+  // The two emitters sit at the inside return of the drawn alar folds.
+  // Sample the fitted surface so the breath follows bridge and jaw edits.
+  w.joints.Head.userData.nostrils=both.map(s=>map(s*.286,-47,1.2))
+  w.joint('Lips','Head',...contact)
+  const mouthWeight=(x,y,z)=>{
+    if(z<124||y> -104||y< -170)return
+    const u=(x-contact[0])/60,v=(y-contact[1])/(y>contact[1]?26:35)
+    return ['Lips',1-T.MathUtils.smoothstep(Math.hypot(u,v),.35,1)]
+  }
+  bind('Head',mouthWeight)
   const rows=skull.slice(0,-1).flatMap(([y],i)=>{
     const end=skull[i+1][0],n=Math.ceil((end-y)/(y<-154?2.3:y>70?8:y<-74&&y>-115?1.15:2.16))
     return Array.from({length:n},(_,k)=>mix(y,end,k/n))
@@ -123,7 +158,17 @@ export function face(w,m={}){
     const mask=Math.max(shade,bridge,far)
     const heat=Math.max(.86*orbit+.46*ala+.78*hollow,1.28*bell(x,34)*bell(y+75,49))
     const red=sat(.98+.14*sin(.049*x-.04*y))
-    return [sat(heat*red)*h,(.152+.84*T.MathUtils.smoothstep(side,43,124))*h,mask]
+    // Pull a little burnt sienna from the inner socket down the hook,
+    // stop at the alar crease and wick water off the jaw and chin.
+    const socket=bell(x-9,25)*bell(y-28,24)
+    const hook=bell(x-13,22)*bell(y+53,48)
+    const cheek=bell(x+79,32)*bell(y+19,24)*T.MathUtils.smoothstep(y,-47,-42)
+    const chin=bell(x-26,54)*bell(y+194,28)
+    const jawLight=bell(x-122,26)*bell(y+104,74)
+    const brow=bell(x-75,30)*bell(y-51,20)
+    const lid=bell(x-66,22)*bell(y-1,12)
+    const load=.36*socket+.069*hook+.257*cheek-.119*chin-.06*jawLight-.094*brow-.158*lid
+    return [sat(heat*red)*h,(.152+.84*T.MathUtils.smoothstep(side,43,124))*h,mask,load*h]
   }
   paintLayers(shell,(x,y,z)=>field(x-origin.x,y-origin.y,z-origin.z))
   // Follow the actual facial relief even between short drawing knots.
@@ -263,7 +308,6 @@ export function face(w,m={}){
     l([[17,-107],[17,-112],[19,-118],[21,-122]],1.04)
     l([[8,53],[14,46],[22,42]],.94)
     l([[12,49],[8,45],[5,42]],.92)
-    l([[9,-124],[28,-127],[57,-137],[74,-147],[83,-154],[85,-161]],1.21)
     l([[72,-146],[82,-152],[85,-157]],[.04,2.17,1.98,.18])
     l([[4,-153],[27,-153],[49,-159]],1.04)
     l([[13,-157],[30,-158],[42,-164]],.8,sepia)
@@ -293,8 +337,11 @@ export function face(w,m={}){
     eline([[-20,-13,6],[-18,-38,4],[-13,-58,6],[6,-60,6]],1.13)
   }
   draw([[-12,-83],[-5,-87],[1,-91],[5,-93],[8,-94]],1.14,pen,1.6)
+  bind('Head',mouthWeight)
   draw([[-11,-118],[-9,-121],[1,-122],[9,-121],[11,-118]],.97)
-  draw([[-21,-128],[-9,-124],[3,-126],[20,-125]],1.6)
+  draw([[-85,-161],[-83,-154],[-74,-147],[-57,-137],[-28,-128],[-17,-128],crease,
+    [3,-128],[15,-125],[28,-127],[57,-137],[74,-147],[83,-154],[85,-161]],
+    [.06,.84,.91,.79,1.1,1.62,1.45,1.12,.96,.81,1.02,.17])
   draw([[-39,-164],[-13,-156],[11,-160],[24,-161]],1.33)
   draw([[-32,-220],[-16,-225],[6,-226]],1.01)
 }

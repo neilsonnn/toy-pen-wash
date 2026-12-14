@@ -1,12 +1,12 @@
 import { brushes } from './brushes.js'
-import { studies } from './studies.js'
+import { sceneList } from './studies.js'
 
-const scenes=Object.fromEntries(studies.map(({title},i)=>[title,i]))
+const scenes=Object.fromEntries(sceneList.map(({title,id})=>[title,id]))
 const brushesByName=Object.fromEntries(Object.entries(brushes).map(([id,b])=>[b.name,id]))
 const materials={skin:'Skin',cloth:'Clothing',hair:'Hair',detail:'Details',light:'Lights',set:'Set'}
 const solids={cloth:'Sphere',detail:'Blocks',set:'Room',light:'Lamp'}
 
-export function makeStudio(gui,settings,study,{scene,views,notes,ui,change}){
+export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recording}){
   // Keep the same lil-gui root (and its visibility) across scene switches.
   for(const child of [...gui.children])child.destroy()
   const add=(panel,key,title,...args)=>panel.add(settings,key,...args).name(title).onChange(change)
@@ -15,21 +15,32 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change}){
   const action=(panel,title,fn)=>panel.add({run:fn},'run').name(title)
   const choices=list=>Object.fromEntries(list.map((title,i)=>[title,i]))
 
-  // Keep the comparison controls on one line, outside the
-  // collapsible settings list but in the same lil-gui controller tree.
-  const quick=gui.addFolder('Study')
-  quick.domElement.classList.add('quick')
-  gui.domElement.prepend(quick.domElement)
-  quick.add(ui,'scene',scenes).name('Scene')
-  add(quick,'topology','Topology')
-  if(study.ref)quick.add(ui,'split',0,100,1).name('Reference')
-  quick.add(ui,'resetCamera').name('Reset view')
+  gui.add(ui,'scene',scenes).name('Scene')
+  add(gui,'topology','Topology')
   if(views.list.length)gui.add(ui,'view',choices(['Reference',...views.list.map(([name,,aim])=>aim?name:'Model · '+name)])).name('View')
+  const cast=study.id==='boss'&&add(gui,'supportingPortraits','Side portraits')
   gui.add(ui,'playing').name('Play')
+  const cards=settings.cardOrbit!=null
+  if(cards)add(gui,'cardOrbit','Card orbit')
+  const rhythms={'On twos':'twos','On threes':'threes','On fours':'fours','Stutter · 2 2 5 3':'stutter'}
+  const poses=cards&&add(gui,'animationRhythm','Poses',rhythms)
+  const orbitRhythm=cards&&add(gui,'cardRhythm','Orbit & redraw',rhythms)
+
+  const film=folder('Recording')
+  film.add(recording,'loop').name('Loop').onChange(ui.loop).listen()
+  film.add(recording,'seconds',4,30,1).name('Seconds')
+  film.add(recording,'reference',0,100,1).name(study.ref?'Reference':'Linework').listen()
+  film.add(recording,'watercolor',0,100,1).name('Watercolor').listen()
+  film.add(recording,'clay',0,100,1).name('Clay AO').listen()
+  action(film,'Play reel',ui.reel)
+  action(film,'Exit recording',ui.exitRecording)
 
   if(notes){
     const room=folder('Cornell box')
     add(room,'dark','Dark room')
+    range(room,'blackWash','Ink wash')
+    range(room,'leftCut','Left cut',0,1)
+    range(room,'unpaint','Unpaint',0,1)
     add(room,'notes','Shader labels')
     room.add(notes,'sample',choices(['None',...notes.names])).name('Demonstrate')
     range(room,'power','Ceiling light')
@@ -38,16 +49,26 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change}){
     room.add(ui,'resetBodies').name('Reset objects')
   }
 
+  if(settings.billboardSky!=null)add(gui,'billboardSky','Frame sky & hill')
+  if(settings.water!=null){
+    const water=folder('Water')
+    add(water,'water','Surface')
+    range(water,'refraction','Refraction')
+    range(water,'ripples','Ripples')
+    range(water,'reflections','Glints')
+  }
+
   const camera=folder('Camera')
   const portrait=views.list.some(([, ,aim])=>!aim)&&camera.add(ui,'portrait').name('Portrait')
   if(settings.gaze)add(camera,'gaze','Gaze',{'Idle glances':'idle','Look at camera':'camera','Reference':'still'})
-  if(views.list.length)camera.add(ui,'spin').name('Turntable')
+  if(settings.viewAccents!=null)range(camera,'viewAccents','Eyes & fringe',0,1.35)
   range(camera,'fisheye','Fisheye',0,65,1)
   range(camera,'distortion','Distortion',-.2,.42)
+  range(camera,'horizon','Horizon curve',0,.32,.005)
   range(camera,'framing','Framing',.8,1.55)
   function lens(style){
-    const {fisheye=0,distortion=0,framing=1}=style
-    Object.assign(settings,{fisheye,distortion,framing})
+    const {fisheye=0,distortion=0,framing=1,horizon=0}=style
+    Object.assign(settings,{fisheye,distortion,framing,horizon})
     change()
   }
   action(camera,'Straight lens',()=>lens({}))
@@ -65,13 +86,31 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change}){
   }
 
   const timing=folder('Animation')
-  add(timing,'redraw','Redraw',{'12 frames':12,'2 frames':2,Off:0})
+  const rhythm=orbitRhythm||add(timing,'cardRhythm','Camera redraw',rhythms)
+  const lock=cards&&add(timing,'cardLock','Lock position')
+  const parts=[]
+  if(study.figure&&!notes){
+    const holds={'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,Smooth:0}
+    if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='boss'?'Smoke':'Head & body',holds))
+    if(study.id!=='curbside')parts.push(add(timing,'eyeFrames','Eyes',holds))
+    if(['dress','suit','bar','night'].includes(study.id))parts.push(add(timing,'handFrames','Hands',holds))
+  }
+  add(cards?gui:timing,'cameraRedraw','Redraw on camera')
+  add(cards?gui:timing,'refresh24','Refresh on 24s')
+  range(cards?gui:timing,'redrawOffset','Redraw offset ×',0,20,.25)
+  const rates=[
+    add(timing,'redraw','Redraw',{'24 frames':24,'12 frames':12,'2 frames':2,Off:0}),
+    add(timing,'repaintMotion','Motion on '+(settings.motionFrames??2)+'s'),
+    add(timing,'inkRedraw','Ink redraw',{'2 frames':2,'3 frames':3,'4 frames':4,'12 frames':12,'24 frames':24,Off:0})
+  ]
+  range(timing,'inkVariation','Pen pressure',0,2)
   action(timing,'Previous frame',()=>ui.stepFrame(-1))
   action(timing,'Next frame',()=>ui.stepFrame(1))
 
   const water=folder('Watercolor')
   add(water,'strategy','Mapping',choices(['Static wash','Per pigment','On mesh']))
   add(water,'brush','Brush',brushesByName)
+  if(study.style.contactWash!=null)range(water,'contactWash','Contact wash',0,1.5)
   range(water,'brushSize','Brush size',.3,3)
   range(water,'pooling','Pooling')
   const bands=range(water,'wetBands','Drying bands')
@@ -90,15 +129,14 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change}){
   add(pen,'lineOnly','Line art only')
   if(study.figure)add(pen,'viewAware','View-aware ink')
   if(study.style.cast!=null)range(pen,'cast','Cast shadows',0,1.5)
-  range(pen,'nib','Outline width',0,2.5)
-  range(pen,'detailWidth','Detail width',0,1.75)
+  range(pen,'nib','Line width',0,2.5)
   range(pen,'inkTint','Pigment tint',0,1)
   range(pen,'breaks','Pen lifts',0,1)
   range(pen,'scrawl','Scribble',0,2.5)
   range(pen,'warp','Mesh irregularity',0,1.75)
   range(pen,'rough','Roughness')
   range(pen,'density','Ink density',0,1.65)
-  pen.addColor(settings,'pen').name('Contour color').onChange(change)
+  pen.addColor(settings,'pen').name('Ink color').onChange(change)
 
   const cut=folder('Cut paint & ink')
   add(cut,'clipSpace','Space',{Off:'off',World:'world',Object:'object',Screen:'screen'})
@@ -161,6 +199,15 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change}){
 
   const controllers=gui.controllersRecursive()
   return function refresh(){
+    if(cast)cast.show(!views.solo)
+    rhythm.show(settings.cardOrbit||settings.cameraRedraw)
+    rhythm.name(settings.cardOrbit?'Orbit & redraw':'Camera redraw')
+    if(cards){
+      poses.show(settings.cardOrbit)
+      lock.show(settings.cardOrbit)
+    }
+    for(const control of parts)control.show(!settings.cardOrbit)
+    for(const control of rates)control.show(!settings.cardOrbit&&!settings.cameraRedraw&&!settings.refresh24)
     if(portrait)portrait.enable(views.solo)
     bands.show(settings.brush==='filbert')
     bristles.show(settings.brush==='filbert')

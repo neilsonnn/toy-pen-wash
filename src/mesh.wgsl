@@ -11,10 +11,60 @@ struct MeshVertex {
   @location(9) span: f32,
 }
 
+// Reproject wash anchors and guides with the same pivot as the surface.
+fn drawingPoint(eye:vec4f) -> vec4f {
+  if(draw.card.w<=0.){return frame.projection*eye;}
+  let held=frame.heldProjection*eye;
+  return vec4f(held.xy*draw.card.w+held.w*draw.card.xy,held.zw);
+}
+
+// Choose two new control offsets per pen stroke. Interpolate by the
+// distance the nib travelled, pinning both endpoints. The displacement
+// is across the projected stroke and leaves depth and paint untouched.
+fn strokeBend(axis:vec4f,tangent:vec4f,t:f32,seed:f32) -> vec2f {
+  let c=drawingPoint(draw.view*draw.model*axis);
+  let d=drawingPoint(draw.view*draw.model*tangent);
+  if(c.w<=.0001){return vec2f(0.);}
+  let aspect=vec2f(frame.screen.x/frame.screen.y,1.);
+  let dir=(d.xy-c.xy*d.w/c.w)*aspect/c.w;
+  let span=length(dir);
+  let normal=vec2f(-dir.y,dir.x)/max(.00001,span);
+  // Foreshortening and short marks (eye corners, hatch tips) get
+  // proportionally less freedom than a long jacket or brim stroke.
+  let freedom=smoothstep(0.,.18,span);
+  var h=fract(vec3f(seed*147.,frame.screen.w,seed*89.)*vec3f(.1031,.11369,.13787));
+  h+=dot(h,h.yzx+19.19);
+  let controls=fract((h.xx+h.yz)*h.zy)*2.-1.;
+  let arc=4.*t*(1.-t)*mix(controls.x,controls.y,t);
+  return normal/aspect*(2./816.)*(.45*frame.penShift*freedom*arc)*c.w;
+}
+
 fn deform(v: MeshVertex) -> Vertex {
+  var skin:mat4x4f;
+  if(draw.params.x>.5){
+    skin=bones[v.joints.x]*v.weights.x + bones[v.joints.y]*v.weights.y
+       + bones[v.joints.z]*v.weights.z + bones[v.joints.w]*v.weights.w;
+  }
   // A continuous bend field in drawing space. The same coordinate always
   // receives the same displacement, including duplicate vertices on UV seams.
-  let rest=mix(v.position,v.axis,draw.params.y);
+  var rest=mix(v.position,v.axis,draw.params.y);
+  if(draw.info.w==1. && draw.params.z<0.){
+    // Keep the authored taper through skinning. Animated pressure
+    // is applied once on paper after combining all strokes.
+    var pressure=1.;
+    // Only explicitly marked contour accents have this guide. Use a
+    // single facing angle per tapered ring, including its seam vertex.
+    if(v.undertone<0. && frame.style.w>0.){
+      var guide=vec4f(v.layers,0.);
+      var center=vec4f(v.axis,1.);
+      if(draw.params.x>.5){guide=skin*guide;center=skin*center;}
+      let n=normalize((draw.normalView*guide).xyz);
+      let eye=select(normalize(-(draw.view*draw.model*center).xyz),vec3f(0.,0.,1.),frame.blank[1].w>.5);
+      pressure*=1.-smoothstep(.15,.46,abs(dot(n,eye)));
+    }
+    rest=v.axis+(v.position-v.axis)*((1.-draw.params.y)*pressure);
+  }
+  if(draw.turn.w>0. && draw.turn.w<REI_CROWN){rest=portraitPose(rest);}
   let p=rest*frame.optics.z;
   let bow=sin(27.*p.yzx+sin(p.zxy*34.))*0.79 + cos(p.zxy*57.+sin(85.*p.xyz))*.39;
   let rake=sin(149.*p.yzx+.74*cos(p.zxy*94.))*.18 + cos(314.*p.xyz)*.062;
@@ -24,20 +74,30 @@ fn deform(v: MeshVertex) -> Vertex {
   var normal=vec4f(v.normal,0.);
   var front=vec4f(0.,0.,1.,0.);
   if(draw.params.x>0.5) {
-    let skin=bones[v.joints.x]*v.weights.x + bones[v.joints.y]*v.weights.y
-             + bones[v.joints.z]*v.weights.z + bones[v.joints.w]*v.weights.w;
     pos=skin*pos;
     anchor=skin*anchor;
     normal=skin*normal;
     front=skin*front;
   }
   let world=draw.model*pos;
-  var eye=frame.view*world;
+  var eye=draw.view*world;
   if(draw.params.z>.5) {
-    let center=frame.view*draw.model[3];
+    let center=draw.view*draw.model[3];
     eye=center+vec4f(pos.x*length(draw.model[0].xyz),pos.y*length(draw.model[1].xyz),0.,0.);
   }
-  let clip=frame.projection*eye;
+  var clip=drawingPoint(eye);
+  if(draw.card.w>0.){
+    // Depth is transported separately for contacts with the bar and props.
+    let live=frame.projection*(eye+vec4f(0.,0.,draw.card.z,0.));
+    clip.z=live.z*clip.w/max(.0001,live.w);
+  }
+  if(v.span<0. && frame.penShift>0. && draw.info.w==1. && draw.base.w<.5){
+    var center=vec4f(v.axis,1.);
+    var tangent=vec4f(v.piece.xyz,0.);
+    if(draw.params.x>.5){center=skin*center;tangent=skin*tangent;}
+    let offset=strokeBend(center,tangent,v.piece.w,-v.span);
+    clip=vec4f(clip.xy+offset,clip.zw);
+  }
   var result: Vertex;
   // Three's default camera projects clip depth to [-w, w]. WebGPU uses [0, w].
   result.pos=vec4f(clip.xy/frame.optics.x,(clip.z+clip.w)*.5,clip.w);
@@ -46,7 +106,7 @@ fn deform(v: MeshVertex) -> Vertex {
   result.view=-eye.xyz;
   // Carry the anchor through the same joints as each point on the
   // garment. A bent elbow therefore pulls its patch around the arm.
-  let origin=frame.projection*frame.view*draw.model*anchor;
+  let origin=drawingPoint(draw.view*draw.model*anchor);
   result.anchor=vec4f(origin.xy,origin.w,v.piece.w);
   result.undertone=v.undertone;
   result.layers=v.layers;
@@ -65,7 +125,11 @@ fn deform(v: MeshVertex) -> Vertex {
 // frame attached to this actor. Use the fixed paper texture here. A new
 // pigment exposure or a different camera must not move the cut.
 fn cutDistance(v:Vertex) -> f32 {
-  if(frame.clip.x==0.){return 1.;}
+  var side=1.;
+  if(frame.leftCut>0.){
+    side=leftDistance(v.world,frame.leftCut,washMap,washSampler);
+  }
+  if(frame.clip.x==0.){return side;}
   let p=(draw.clipFromWorld*vec4f(v.world,1.)).xyz;
   // Sweep the same bristle path through the depth of the figure so the
   // reverse side of a sleeve cannot peek through the white cut.
@@ -74,25 +138,41 @@ fn cutDistance(v:Vertex) -> f32 {
   let tooth=textureSampleLevel(washMap,washSampler,uv*.91,0.)-.5;
   let rag=frame.clip.z*(dry.g*8.+dry.b*14.+tooth.r*22.+dry.a*6.);
   let drift=frame.clip.w*edgeOffset(.5+p.x*(816./1456.),frame.edge);
-  return p.y+.5-frame.clip.y+(rag+drift)/816.;
+  return min(side,p.y+.5-frame.clip.y+(rag+drift)/816.);
 }
 
 @group(2) @binding(0) var decal: texture_2d<f32>;
 @group(2) @binding(1) var decalSampler: sampler;
-@fragment fn lettering(v:Vertex) -> @location(0) vec4f {
+// The same antialiased layer carries pen lines and solid spots of ink.
+// Keep the latter intact through a pen lift, even at a subpixel size.
+struct Mark {
+  @location(0) color: vec4f,
+  @location(1) fill: f32,
+}
+@fragment fn lettering(v:Vertex) -> Mark {
   let print=textureSample(decal,decalSampler,v.uv);
   if(print.a<.27 || cutDistance(v)<0.){ discard; }
-  return vec4f(print.rgb,1.);
+  return Mark(vec4f(print.rgb,1.),1.);
 }
 @fragment fn lightSprite(v:Vertex) -> @location(0) vec4f {
-  let strength=textureSample(decal,decalSampler,v.uv).a*draw.params.w;
+  // A translucent volume carries a thin pigment edge as it turns.
+  // The lookup runs along its length and from grazing angle to centre.
+  let volume=draw.base.w>1.5;
+  var uv=v.uv;
+  if(volume){
+    let eye=select(normalize(v.view),vec3f(0.,0.,1.),frame.blank[1].w>.5);
+    uv.y=abs(dot(normalize(v.N),eye));
+  }
+  let dab=textureSample(decal,decalSampler,uv);
   if(cutDistance(v)<0.){discard;}
-  return vec4f(draw.base.rgb*strength,0.);
+  let strength=dab.a*draw.params.w;
+  let tint=select(draw.base.rgb,dab.rgb,volume);
+  return vec4f(tint*strength,select(0.,strength,draw.base.w>.5));
 }
 
-@fragment fn drawing(v:Vertex) -> @location(0) vec4f {
+@fragment fn drawing(v:Vertex) -> Mark {
   if(cutDistance(v)<0.){discard;}
-  return vec4f(draw.base.rgb,1.);
+  return Mark(vec4f(draw.base.rgb,1.),draw.base.w);
 }
 
 // Render the same bent vertices, weighted bones and view-independent

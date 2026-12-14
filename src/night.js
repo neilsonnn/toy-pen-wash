@@ -1,3 +1,4 @@
+import { characterTime, nightSeconds, nightTiming } from './character-time.js'
 // The bar and the other end of the alley are built in centimetres. Everything
 // opaque is batched by paint, including the bent metal, pen strokes and trim.
 import * as T from 'three'
@@ -5,6 +6,8 @@ import { batchSurfaces, markStroke } from './surfaces.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { paint, ink } from './paint.js'
 import { randomStream } from './paper.js'
+import { icebox,service } from './night-kitchen.js'
+import { noodleStand,serviceAlley,utilityBay } from './night-street.js'
 import { addPatrons } from './patrons.js'
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
@@ -33,7 +36,7 @@ function textMap(draw,rand) {
   // Individually inked glyphs with a slightly rotating brush baseline.
   function type(text,x,y,width,height,color,edge,stroke=0){
     const step=width/text.length
-    g.font='500 120px "Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif'
+    g.font='700 120px "Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans CJK JP",sans-serif'
     g.textAlign='center'
     g.textBaseline='middle'
     for(let i=0;i<text.length;i++){
@@ -44,7 +47,7 @@ function textMap(draw,rand) {
       g.transform(1,.07*sin(i*3.3),.08*cos(i*3.83),1,0,0)
       if(edge){
         g.strokeStyle=edge
-        g.lineWidth=stroke*.27+7
+        g.lineWidth=stroke*.28+13
         g.strokeText(text[i],0,0)
       }
       g.lineWidth=stroke*.27
@@ -93,6 +96,17 @@ export function createNight(){
     g.deleteAttribute('uv')
     if(!g.index)g.setIndex(Array.from({length:g.attributes.position.count},(_,i)=>i))
     g.translate(x,y,z).applyMatrix4(base)
+    if(barTop){
+      const p=g.attributes.position
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i), z=p.getZ(i)
+        // Taper the return by the regular's stool. Carry the same chamfer
+        // through the facing, shadow, pen trim and both sides of the wood.
+        const bevel=max(0,-x-11)*1.72*T.MathUtils.smoothstep(z,-201,-163)
+        p.setZ(i,z+edgeCurve(x)-bevel)
+      }
+      g.computeVertexNormals()
+    }
     batches.get(m).push(g)
   }
   // A low-frequency field shared by duplicate vertices on all six sides
@@ -152,7 +166,7 @@ export function createNight(){
       let a=p.getX(i),b=p.getY(i)
       const wx=a+w*(.0071*sin(.69*b+.37*a)+.0028*cos(3.21*a-.81*b))
       const wy=b+h*(.0094*sin(a*.61+b*.42)+.0037*sin(1.48*b+.73*a))
-      p.setXYZ(i,wx,wy,lantern?Math.sqrt(max(0,(13.77-.0021*b*b)**2-wx*wx))-13.4:0)
+      p.setXYZ(i,wx,wy,lantern?Math.sqrt(max(0,(10.91-.004*b*b)**2-wx*wx))-10.5:0)
     }
     const mesh=new T.Mesh(geo,textMap(draw,rand))
     mesh.name='Brush lettering'
@@ -182,11 +196,17 @@ export function createNight(){
   }
 
   // L-shaped bar. The return connects the two occupied seats and the cooking station.
+  // The front rail curves gently toward the door on the right.
+  const edgeCurve=x=>.00122*max(0,min(170,x))**2
+  let barTop=true
   const slab=surface('#7d90a1',.28,'#49546c')
-  box(voidBlue,156,44,-190,289,87,17)
+  // Leave a real knee recess beneath the projecting edge. The regular
+  // sits diagonally with her right knee almost under the return.
+  const panel=surface('#221e27',0,'#201f29')
+  box(panel,138,44,-198,321,89,10)
   box(voidBlue,7,44,-277,11,88,134)
   box(charcoal,4,89,-277,50,4,135)
-  box(slab,139,93.5,-183,322,7,52,1.1)
+  box(slab,139,93.5,-183,322,7,52)
   box(slab,4,93.5,-277,52,7,136,.9)
   box(stone,139,94,-157.36,321,6,.65)
   box(night,139,89,-159,321,1.2,6)
@@ -196,14 +216,22 @@ export function createNight(){
     const h=96.78+drift(.45)
     mark(i%3===0?pale:whiteLine,.2+rand()*.22,[x,h,edge],[x+8,h+drift(.2),edge],[x+20,h+.15,edge],[x+25,h,edge])
     mark(pencil,.21,[x+2,90.26,edge],[x+13,90.1,edge],[x+24,90.22,edge+.14])
-    if(i%2===0)box(charcoal,x,45,-185,2,83,1.5)
+    if(i%2===0)box(charcoal,x,45,-203,2,83,1.5)
   }
   for(let k=0;k<28;k++){
     let x=-18+rand()*247
     mark(rand()>.6?nib:pale,.16,[x,92+rand()*4,-156.56],[x+1+rand(),94,-156.6],[x+rand()*5,93.7,-156.6])
   }
   for(const z of [-239,-283,-328])box(charcoal,1,44,z,4,87,3)
-  const seat=surface('#653f43',.12,'#302638'),rim=surface('#423446')
+  const flourish=[[0,1.2],[3.1,1.4],[5.26,1.21],[2.01,.4],[4.98,-.31],[5.69,.42],[5.5,-.72],[7.45,.45],[7.81,-.11],[8.53,1.19],[7.2,-1.42],[10.19,-.32],[10.8,.72],[11.16,-.31],[13.11,.65],[13.29,-.19],[15.33,.58],[16.15,1.49],[16.84,.45],[18.07,-.11],[19.48,.57],[20,.04]]
+  mark(nib,.22,...flourish.map(([u,v])=>[117+u,93.41+v,-156.62]))
+  for(const [x,y] of [[114,95.87],[106,96.48],[48,96.1],[142,96.11],[123,96.35]]){
+    mark(whiteLine,.28,[x,y,-156.51],[x+4.91,y+.18,-156.6],[x+10,y,-156.64])
+  }
+  box(panel,139,86.52,-175,321,6.7,37)
+  box(panel,139,85.73,-198,321,8.6,11.1)
+  barTop=false
+  const seat=surface('#342a3b',.12,'#2d2a33'),rim=surface('#423446')
   // The ground under a stool gets a wash only. Keep its depth and edge.
   const pool=hex=>paint(hex,{glaze:true,region:'set',shadow:hex,spec:0})
   function contact(x,y,z,w,d,color=pool('#141724')){
@@ -221,43 +249,49 @@ export function createNight(){
   }
   function stool(x,z,y=68,r=15){
     const sun=z<-400
+    const size=r/15
     const tone=pool(sun?'#633e3c':'#161729')
     const floor=sun?.75:.24
     contact(x+1,floor,z+2,19,19,tone)
     contact(x+6,floor+.025,z+9,20,16,pool(sun?'#905342':'#1b1d30'))
     contact(x+.7,floor+.05,z,17.7,15.7,tone)
-    round(chrome,x,1,z,15,2,0,10)
-    round(stone,x,2.6,z,11,2,0,4.4)
-    round(grey,x,y*.43,z,2.75,y*.81)
-    round(chrome,x,y-11,z,4.1,12)
-    const g=new T.TorusGeometry(11,.93,5,24)
-    add(stone,g.rotateX(HALF),x,22,z)
-    for(let i=0;i<3;i++)at(x,22,z,i*PI*2/3,0,()=>box(stone,0,0,6,1,1,10))
-    round(rim,x,y-7,z,r-.5,2.2)
-    round(seat,x,y-3.9,z,r,6)
-    round(surface('#6a4343',.04),x,y-.8,z,r-.2,1.6,0,r-1.4)
+    round(stone,x,1,z,14*size,2,0,10*size,20)
+    round(grey,x,2.6,z,10*size,2,0,3.55*size)
+    round(stone,x,(y-5)*.5,z,2.1*size,y-8)
+    mark(dryBlue,.17,[x-1.32*size,3,z+1.53*size],[x-1.33*size,22,z+1.6*size],[x-1.44*size,y-9,z+1.61*size])
+    round(grey,x,y-10,z,3.4*size,8)
+    const g=new T.TorusGeometry(10*size,.71*size,5,24)
+    add(stone,g.rotateX(HALF),x,22*size,z)
+    for(let i=0;i<3;i++)at(x,22*size,z,i*PI*2/3,0,()=>box(stone,0,0,6*size,1,1,10*size))
+    round(rim,x,y-6,z,r-.63,1.4,0,r-.5,25)
+    round(seat,x,y-3.9,z,r,5.15,0,r-.11,27)
+    round(surface('#503038',.04),x,y-.73,z,r-.09,1.45,0,r-.94,28)
+    for(const s of [-.9,.7,1.4]){
+      const pts=[1.07,2.76,5.16].map((dy,i)=>[x+r*sin(s+.014*i),y-dy,z+r*cos(s+.014*i)])
+      mark(pencil,.115,...pts)
+    }
     const bias=rand()*PI
     add(pencil,dent(new T.TorusGeometry(r-.57,.27,4,28,PI*1.77).rotateX(HALF).rotateY(bias),.15),x,y-1.05,z)
   }
-  stool(43,-123)
-  stool(-7,-139,77,13)
-  stool(-35,-149,77,13)
-  stool(-48,-197)
+  stool(35.5,-121)
+  stool(-2,-141,77,11.47)
+  stool(-18,-133,84,8.46)
+  stool(-29,-162)
   stool(-48,-280)
   stool(-47,-329)
-  for(let i=0;i<3;i++)stool(172+i*57,-124+drift(11))
-  stool(-151,-432,66)
+  for(let i=0;i<3;i++)stool(183+i*57,-103+drift(11))
+  stool(-155.9,-432,40,9.1)
   for(const side of [-1,1]){
-    contact(-99+side*10,.805,-425-8*side,7.1,15.5,pool('#50303b'))
-    contact(-151+side*12,.787,-452,8,14,pool('#563537'))
+    contact(-104.71-side*6.58,.805,-424.56+4.2*side,5,10,pool('#654c43'))
+    contact(-151.19-side*6.14,.787,-451.28+2.21*side,6,10,pool('#835c44'))
   }
-  stool(61,-228,62)
-  round(chrome,48,25,-143,1.16,70,1)
-  for(const x of [14,82])round(stone,x,25,-165,1.25,44,2)
-  for(const [x,y] of [[-30,25],[35,22]]) {
-    round(chrome,x,y,-207,1.21,48,2)
-    for(const z of [-184,-229])round(stone,(x+6)*.5,y,z,1.17,Math.abs(x-6),1)
-  }
+  stool(60,-237,55)
+  // Two levels of foot rails follow the curve of the service counter.
+  tube(chrome,1.18,[[16,24.94,-193],[16,24.94,-151],[25,24.94,-146],[42,24.94,-142],[74,24.94,-130],[86,24.94,-122],[98,24.94,-124],[102,24.94,-184]])
+  round(stone,55,25,-164,1.15,62,2)
+  tube(chrome,1.13,[[-15,31.29,-203],[-16,31.29,-180],[-14,31.29,-159],[-10,31.29,-153],[-6,31.29,-161],[-5,31.29,-195]])
+  round(chrome,37,16.69,-232,1.21,43,2)
+  for(const z of [-214,-251])round(stone,24,16.69,z,1.17,26,1)
 
   // Ink-black outer walls and wet paving with a wash of reflected colour.
   box(lapis,0,-7,-119,1110,13,1432)
@@ -266,7 +300,7 @@ export function createNight(){
   box(voidBlue,0,154,-679,960,464,83)
   box(blueBlack,0,154,356,960,464,83)
   box(night,0,404,-119,940,24,1050)
-  box(blueBlack,-209,148,-52,71,299,809)
+  box(blueBlack,-222,148,-52,71,299,809)
   box(voidBlue,307,147,-93,138,300,764)
   box(night,93,284,-401,317,136,98)
   for(let i=0;i<11;i++){
@@ -297,122 +331,30 @@ export function createNight(){
     for(let k=0;k<3;k++)bottle(x-17+k*13,63,193,3,23+drift(7),i+k)
   }
 
-  // A second, warm pool of light at the far end of the lane.
-  box(charcoal,-135,104,-538,226,220,22)
-  box(fire,-134,89,-521,200,179,9)
-  box(rouge,-139,32,-517,226,62,6)
-  box(honey,-136,42,-493,177,84,6)
-  box(birch,-132,90,-480,188,8,30)
-  box(rouge,-132,82,-490,184,7,4)
-  for(let x=-207;x<-50;x+=21)box(oak,x,43,-489,1.8,84,2)
-  box(fire,-145,.12,-466,204,.6,107)
-  box(honey,-146,.35,-442,181,.38,72,.09)
-  for(const x of [-152,-100]){
-    for(let i=0;i<4;i++){
-      const g=new T.SphereGeometry(1,15,6)
-      add(i%2?oak:rouge,dent(g.scale(22+rand()*16,.09,9+rand()*4),.11),x+drift(16),.67,-428+drift(25))
-    }
-  }
-  for (const x of [-206,-58]) {
-    box(charcoal,x,101,-460,19,203,49)
-    box(stone,x,101,-436,16.5,203,6)
-    box(oak,x,176,-448,13,13,51)
-  }
-  box(petrol,-132,188,-501,176,15,25)
-  box(milk,-132,175,-501,162,7,31)
-  box(rouge,-132,168,-501,173,5,33)
-  box(blueBlack,-133,209,-447,181,23,68)
-  for(let i=0;i<3;i++){
-    const x=-173+i*42
-    box(rouge,x,98,-501,31,42,3)
-    box(paper,x,98,-498,29,39,3)
-    label(x,95,-496,25,26,(t)=>{
-      t(['おでん','ラーメン','串かつ'][i],5,102,500,155,'#372535',null,6)
-      t(['二百円','五百円','三百円'][i],54,286,404,133,'#70301f',null,6)
-    })
-  }
-  for(let i=0;i<5;i++){
-    const x=-188+28.1*i
-    const h=39+drift(3)
-    const g=new T.BoxGeometry(27.22,h,1,19,6)
-    const p=g.attributes.position
-    for(let k=0;k<p.count;k++){
-      const xx=p.getX(k),yy=p.getY(k),w=.5-yy/h
-      p.setXYZ(k,xx+w*1.3,yy+w*(.84*sin(.22*xx+i)+.56*cos(.61*xx+i)),p.getZ(k)+w*2.12*sin(.5*xx))
-    }
-    g.computeVertexNormals()
-    add(salmon,g,x,164-h*.5,-483)
-    mark(rouge,.36,[x-13,163,-482],[x-11,159,-482],[x-11,156,-481])
-    mark(nib,.36,[x+9,163-h,-483],[x+5,164-h,-481],[x-7,163-h,-482],[x-13,165-h,-481])
-  }
-  glow(-132,115,-469,265,179,'#ff9955',.32,.013)
-  glow(-135,163,-470,201,94,'#ffc467',.27)
-  for (const [x,y,z,body,letters] of [[-138,118,-312,light('#fb6b4a'),'横丁'],[-64,115,-365,light('#f5aa65'),'焼鳥'],[-114,109,155,red,'銘酒']]){
+  const tools={at,add,box,round,glow,blob,tube,mark,label,bottle,dent,contact}
+  noodleStand(tools)
+  for (const [x,y,z,body,letters] of [[-143,111,-312,light('#fa644b'),'焼とり'],[-64,115,-365,light('#e9b675'),'焼鳥'],[-114,109,155,red,'銘酒']]){
     round(nib,x,y+45,z,.86,61)
     round(voidBlue,x,y+19,z,7,4)
     round(voidBlue,x,y-19,z,7,4)
-    const g=new T.LatheGeometry([[0,-18],[8,-18],[12,-13],[13,-5],[13,7],[11,14],[7,18],[0,18]].map(([r,h])=>new T.Vector2(r,h)),24)
+    const g=new T.LatheGeometry([[0,-18],[7.4,-18],[9.45,-13],[10.35,-5],[10.3,7],[9.4,14],[6.61,18],[0,18]].map(([r,h])=>new T.Vector2(r,h)),24)
     add(body,dent(g,.28),x,y,z)
     for(const k of [-15,-11,-7,-3,1,5,9,13]){
-      const r=12.88-.016*k*k
+      const r=10.47-.011*k*k
       add(x===-138?rouge:oak,new T.TorusGeometry(r,.16,4,22).rotateX(HALF),x,y+k,z)
     }
-    label(x,y,z+13.4,17,28,t=>{
-      for(let k=0;k<2;k++)t(letters[k],4,90+189*k,500,162,'#281828','#ffa580',6)
-    },0,true)
+    at(x,y,z,.34,-.037,()=>{
+      label(0,0,10.73,12.7,30,t=>{
+        const h=357/letters.length
+        for(let k=0;k<letters.length;k++)t(letters[k],24,16+h*(k+.5),454,h*.888,'#261826','#ff9873',13)
+      },0,true)
+      for(const s of [-1,1])mark(nib,.23,[s*7,17,4],[s*9.8,9,3.36],[s*10.37,-3,2.94],[s*9.9,-11,2.8],[s*8.15,-16,3])
+    })
     glow(x,y,z+6,69,83,x===-138?'#ff4427':'#ffbb56',x===-138?.52:.31,.03)
   }
 
-  // Left-hand shop. Cool corrugated siding, sink cupboard, and bottle crates.
-  box(lapis,-195,126,-210,42,285,382)
-  box(petrol,-163,59,-198,31,118,154)
-  box(blueBlack,-165,115,-193,39,6,143)
-  box(night,-163,120,-193,38,4,144)
-  for(let i=0;i<5;i++){
-    const z=-138-i*29
-    box(teal,-146,60,z,4,105,28.6,.86)
-    box(blue,-143.42,56,z,1.85,90,23,1)
-    round(charcoal,-142,67,z+8,.88,11)
-    mark(dryBlue,.39,[-141.73,101,z-7],[-141.8,102,z],[-141.71,102,z+10])
-  }
-  for(let i=0;i<6;i++){
-    const z=-140-i*24
-    box(blueBlack,-166,181,z,14,86,23.31)
-    box(pick([teal,stone,lapis]),-158,185,z,3,74,19,.54)
-    if(i%2){
-      box(charcoal,-149,164,z,33,5,29)
-      for(let k=0;k<2;k++)bottle(-145,166,z+4-9*k,3.2,15+rand()*8,2*i+k)
-    }
-    bottle(-146,122,z,3.21+rand(),20+rand()*7,i+1)
-  }
-  box(surface('#223a58'),-141,119,-93,44,261,97)
-  box(blueBlack,-123,146,-93,9,265,82)
-  for(const z of [-289,-311,-349,-373]){
-    box(lapis,-168,90,z,20,193,23.5)
-    box(teal,-156,109,z,4,69,21)
-    box(blueBlack,-153,112,z,3,57,16)
-  }
-  function crate(x,y,z,w,m,contents){
-    at(x,y,z,drift(.16),drift(.025),()=>{
-      const d=33,h=34
-      if(contents>0)for(let a=0;a<4;a++)for(let b=0;b<2;b++)
-        bottle((a-1.5)*w*.21,.7,(b-.5)*13,3.52,24+rand()*12,a+b*7+contents)
-      box(m,0,8,0,w,16,d,1)
-      for(const k of [-1,1]){
-        for(const a of [-1,1])box(m,(w*.5-1)*k,22,(d*.5-1)*a,2.3,20,2.3)
-        box(m,0,24,d*.49*k,w-3,17,1)
-        box(m,w*.48*k,20,0,2,12,d-3)
-        box(m,0,33,d*.48*k,w+1,4.8,2,.86)
-        box(m,w*.48*k,33,0,3.5,4.8,d+1,.86)
-      }
-      box(charcoal,0,23,d*.5+1,w*.67,8,1.5,.72)
-      box(m,0,22,d*.5+1.78,w*.57,7.31,.5)
-      mark(pencil,.31,[-w*.4,30,d*.51],[0,29,d*.52],[w*.44,30,d*.54])
-    })
-  }
-  for(const [x,z,w,m,levels] of [[-129,-173,36,grey,3],[-129,-221,32,birch,1],[-129,-272,34,rouge,2],[-127,-313,31,stone,1]]){
-    for(let j=0;j<levels;j++)crate(x+drift(3),j*35.1,z+drift(2),w,j===2?charcoal:m,j===levels-1?1:0)
-  }
+  serviceAlley(tools)
+  utilityBay(tools)
   // Owners attach their signboards at different heights on the same aging
   // iron lattice. The tubes are offset from the wall to cast long silhouettes.
   for(let n=0;n<2;n++){
@@ -422,36 +364,55 @@ export function createNight(){
   }
   for(let i=0;i<5;i++){
     const z=-128-i*47
-    box(pick([lapis,petrol,blueBlack]),-129,241,z,88,19,46)
-    box(stone,-129,232,z,82,3,42)
-    box(charcoal,-86,243,z,10,31,45)
+    box(blueBlack,-144,246,z,i===1?61:77,17,46)
+    box(night,-144,237,z,i===1?61:77,3,45)
+    box(lapis,i===1?-120:-106,247,z,9,26,45)
     round(blueBlack,-151,226,z,3,58,2)
-    round(blueBlack,-86,230,z,2.8,53,2)
-    if(i===2||i===3) {
-      const rail=-86+(i-2)*7
-      box(rouge,rail,203,z-17,3.7,78,5)
-      for(let k=0;k<10;k++){
-        const y=166+8.24*k
-        blob(red,rail,y,z-14.3,1.41,1.41,.98)
-        blob(milk,rail-.1,y+.3,z-13.5,.67,.56,.28)
+    round(blueBlack,-119,233,z,2.8,53,2)
+    if(i===2) {
+      const rail=-82
+      box(rouge,rail,198,z-17,4.37,72,6)
+      for(let k=0;k<14;k++){
+        const y=168+4.83*k
+        blob(red,rail,y,z-14.3,1.36,1.5,.99)
+        blob(milk,rail-.1,y+.3,z-13.5,.51,.54,.28)
       }
-      glow(rail,202,z-12.5,14,90,'#ff3b27',.54,.18)
+      glow(rail,200,z-12.5,13,90,'#ff3b27',.63,.13)
     }
   }
   function shingle(x,y,z,w,h,yaw,skew,back,face,lettering){
     at(x,y,z,yaw,skew,()=>{
       box(back,0,0,0,w+1.5,h+1.5,7,2.38)
       box(charcoal,0,0,3.52,w+.86,h+.86,1.14,1.27)
-      box(face,0,0,4,w,h,1.48,.71)
+      box(face,0,0,4,w,h,1.48,1.71)
+      const path=[]
+      for(const [sx,sy,angle] of [[1,1,0],[-1,1,1],[-1,-1,2],[1,-1,3],[1,1,4]]){
+        for(let j=0;j<(angle===4?1:5);j++){
+          const a=(angle+j/4)*HALF
+          path.push([(w/2-3)*sx+2.93*cos(a),(h/2-3)*sy+2.92*sin(a),4.865+.03*sin(9*a)])
+        }
+      }
+      tube(w>41?pale:charcoal,w>41?.385:.252,path)
+      for(const k of [-1,1]){
+        mark(pencil,.31,[-w*.4,h*.51*k,4.932],[.3,h*.5*k,4.983],[w*.39,h*.51*k,4.89])
+        mark(nib,.32,[w*.5*k,-h*.42,4.96],[w*.504*k,.3,4.92],[w*.503*k,h*.36,4.93])
+      }
       label(0,0,5.03,w*.96,h*.93,lettering)
       mark(pale,.32,[-w/2,0,4.85],[-w/2,h*.435,4.85],[-w*.472,h*.5,4.85],[0,h*.501,4.85],[w*.49,h*.477,4.85])
       mark(nib,.31,[-w/2,-h*.514,4.83],[-w*.15,-h*.511,4.81],[w*.42,-h*.515,4.91],[w*.512,-h*.4,4.91],[w*.51,h*.44,4.92])
     })
   }
   box(blueBlack,-122,195,-235,46,6,8)
+  box(voidBlue,-65,232,-295,71,106,24,1.2,.16)
+  // Wires tucked into the shadow above the street signs.
+  tube(nib,.63,[[-125,202,-201],[-111,213,-217],[-76,243,-283],[-45,237,-281],[-42,218,-260],[-33,216,-247],[-8,227,-205],[38,239,-194]])
+  tube(lapis,.69,[[-112,210,-228],[-78,239,-277],[-58,241,-278],[-51,238,-278],[-49,222,-285],[-44,204,-281],[-46,192,-282]])
+  tube(blueBlack,1.81,[[-86,174,-236],[-82,168,-242],[-80,161,-258],[-85,156,-280],[-94,159,-332]])
+  tube(rouge,.43,[[-85,216,-191],[-85.46,201,-197],[-87,196,-199],[-87,189,-201]])
+  tube(pencil,.36,[[-107,216,-192],[-109,204,-189],[-104,197,-195],[-103,184,-204]])
   box(grey,-108,195,-235,13,17,11)
   shingle(-73,195,-235,47,33,.095,-.049,grey,stone,(t,c)=>{
-    t('土橋の家',15,92,482,117,'#fff7dd','#100d13',5)
+    t('土橋の家',28,94,456,115,'#fffae9','#100d13',7)
     const signs=[
       [[23,201],[127,197],[108,246],[66,315]],
       [[188,243],[211,196],[302,191],[282,248],[223,321]],
@@ -460,28 +421,33 @@ export function createNight(){
     for(const path of signs){
       c.beginPath()
       path.forEach(([x,y])=>c.lineTo(x,y))
-      c.strokeStyle='#fff6df';c.lineWidth=35;c.stroke()
-      c.strokeStyle='#f6504c';c.lineWidth=24;c.stroke()
+      c.strokeStyle='#171322';c.lineWidth=55;c.stroke()
+      c.strokeStyle='#fff6df';c.lineWidth=42;c.stroke()
+      c.strokeStyle='#ef5654';c.lineWidth=33;c.stroke()
       c.strokeStyle='#f9807b';c.lineWidth=3;c.stroke()
     }
     c.beginPath();c.moveTo(146,183);c.lineTo(161,204)
     c.moveTo(178,167);c.lineTo(190,186)
     c.strokeStyle='#ff5657';c.lineWidth=17;c.stroke()
   })
-  box(stone,-101,188,-330,125,5,8)
+  box(night,-116,187,-332,125,5,8)
+  box(voidBlue,-85,202,-408,264,111,49)
+  box(voidBlue,-38,188,-364,65,32,25)
   round(charcoal,-39,170,-330,1.32,37)
-  shingle(-49,159,-330,40,29,-.035,.014,blue,mint,(t,c)=>{
+  box(lapis,-93,159,-334,27,7,4,.61)
+  round(grey,-75,164,-335,1.1,37)
+  shingle(-64,160,-330,39,27,.07,-.028,blue,mint,(t,c)=>{
     c.fillStyle='#b9313a'
     c.beginPath();c.ellipse(244,135,228,113,-.02,0,PI*2);c.fill()
     t('魚の西',24,141,457,154,'#e5dcb2',null,8)
     t('のみ処  深夜堂',13,320,487,85,'#15101b',null,6)
   })
-  shingle(-51,140,-343,25,13,.04,-.04,lapis,ice,t=>t('焼き鳥',12,174,494,278,'#231627',null,9))
-  shingle(-155,143,-349,21,35,.05,-.03,lapis,ice,t=>{
+  shingle(-64,140,-343,25,13,.04,-.04,lapis,ice,t=>t('焼き鳥',12,174,494,278,'#231627',null,9))
+  shingle(-123,140,-310,15,26,.23,-.08,lapis,ice,t=>{
     t('北',9,96,458,195,'#d32630',null,9)
     t('門',14,281,464,184,'#1e1a2e',null,8)
   })
-  shingle(-103,211,-169,34,53,1.12,.007,stone,glass,(t,c)=>{
+  shingle(-99,220,-167,37,55,-.463,.108,stone,glass,(t,c)=>{
     c.strokeStyle='#252740';c.lineWidth=7
     c.beginPath();c.arc(250,108,90,0,PI*2);c.stroke()
     t('酒',175,112,154,143,'#26354a',null,8)
@@ -497,128 +463,74 @@ export function createNight(){
 
   // The cooking bay faces into the return of the bar. A low refrigerator,
   // tickets and a bank of little push-buttons sit behind the near guest.
-  box(charcoal,16,116,-402,145,232,25)
-  box(teal,-17,121,-385,63,156,11)
-  box(honey,56,105,-383,68,104,12)
-  box(fire,75,103,-374,3.2,108,3)
-  box(birch,55,157,-372,76,3.4,16)
-  glow(54,143,-339,131,133,'#ffae6f',.27,.05)
-  for(let i=0;i<5;i++){
-    const x=-34+i*26
-    box(blueBlack,x,178,-378,17,28,6)
-    box(i<2?grey:paper,x,178,-373.8,15,27,2)
-    label(x,177,-372,11.6,24,(t)=>{
-      const word=['刺身','冷酒','つくね','お酒','天丼'][i]
-      for(let k=0;k<word.length;k++)t(word[k],9,(k+.5)*376/word.length,494,324/word.length,'#342536',null,3)
-    })
-  }
-  box(charcoal,148,115,-302,133,230,18)
-  box(lapis,148,225,-270,132,16,143)
-  at(126,132,-255,-.255,.004,()=>{
-    box(stone,0,0,0,70,152,63,2.36)
-    box(blueBlack,0,0,30,72,149,6,1.47)
-    box(teal,0,0,33,71,146,3.21,1.3)
-    box(surface('#829db9',.1),-3,24,35,62,91,3,1.56)
-    box(grey,-3,-44,35,63,39,3.3,1.35)
-    box(lapis,-3,13,37,61,1.34,.8)
-    box(blueBlack,-3,-12,37,56,17,.9)
-    box(cobalt,-3,-11,37.6,55,14,.64)
-    for(let k=0;k<9;k++){
-      const x=-26+k*5.95
-      box(pick([milk,ice,ice,pale]),x,-11,38.6,4.17,7.7,.74,.61)
-      box(pick([blue,red,honey]),x,-16.6,38.1,3.4,1.38,.68)
+  service(tools)
+  icebox(tools)
+  box(voidBlue,201,108,-388,152,248,54)
+  // Blue plaster goes under the awning. Its return catches the hanging
+  // light, then disappears behind the high end of the icebox.
+  at(85,185,-353,-.59,.036,()=>{
+    box(surface('#7493af',0,'#65829d'),0,0,0,134,72,3)
+    for(let j=0;j<28;j++){
+      const x=51*drift(2), y=drift(54)
+      mark(j%4===0?pale:pencil,.286,[x,y,1.77],[x+.4,y+.2,1.79],[x+.53+rand()*1.7,y+rand(),1.7])
     }
-    round(milk,-14,30,37.51,9,1.12,2,9,24)
-    round(red,-14,30,38.19,6.98,1.03,2,6.98,25)
-    glow(-14,30,39.3,32,29,'#ff5131',.29)
-    box(stone,2,40,37.75,21,9,1,.64)
-    label(2,40,38.5,18,6,t=>t('ビール',9,180,488,301,'#c3cce1',null,4))
-    box(lapis,18,51,37.5,10,3.2,1.36,.37)
-    box(grey,36,43,7,2.1,28,17,.97)
-    for(let i=0;i<8;i++)box(charcoal,37.23,31+i*3.1,7,1.1,.7,12)
-    for(const s of [-1,1]){
-      for(let i=0;i<4;i++)box(charcoal,33*s,63-i*35,34,2,4,3)
-    }
-    for(let k=0;k<4;k++){
-      let x=-23+rand()*41,y=52+drift(12)
-      mark(pencil,.22,[x,y,36.9],[x+3,y+.56,37],[x+4,y+1.4,36.98])
-    }
-    // Gummed maintenance slips peeling from the enamel door.
-    for(const [x,y,w,h,material,angle] of [[19,26,13,16,grey,.043],[8,19,8,12,ice,-.12],[-21,50,12,10,paper,.093]]){
-      at(x,y,37.24,0,angle,()=>{
-        box(material,0,0,0,w,h,.21,.06)
-        for(let i=0;i<5;i++){
-          const yy=h*(.28-i*.132)
-          tube(pencil,.105,[[-w*.39,yy,.21],[w*.02,yy-.17,.22],[w*(.08+rand()*.3),yy+.06,.22]],true)
-        }
-        box(rouge,w*.24,-h*.37,.23,w*.16,h*.103,.09)
-        mark(pale,.11,[-w*.5,h*.46,.23],[0,h*.5,.22],[w*.42,h*.5,.34])
-      })
-    }
-    box(grey,11,-40,37,20,9,1,1)
-    box(charcoal,11,-40,37.8,17,6,.74,.49)
-    for(let i=0;i<11;i++){
-      const x=i<7?-30+rand()*7:24+rand()*5
-      const y=58-rand()*66
-      mark(i%3===0?pale:stone,.13,[x,y,36.98],[x+.71,y-.55,36.87],[x+.59+rand()*1.7,y-.94,36.78])
-    }
-    for(const x of [-26,19])round(charcoal,x,63.52,36.97,.62,.72,2)
-    mark(pencil,.18,[-33,1,37],[-33,21,37],[-33,39,37],[-33,60,37],[-30,65.97,37])
-    mark(pale,.27,[-29,67,37],[-12,67.15,37],[-5,66.82,37],[26,66.89,37])
-    box(blueBlack,-8,83,0,41,15,31,2.1)
-    box(grey,-9,86,2,32,11,35,1.1)
-    for(let i=0;i<9;i++)box(pencil,-21+3.14*i,86,20,.72,8,.71)
-    tube(nib,.68,[[14,80,14],[29,82,12],[32,66,15],[32,53,24],[36,19,17],[37,-10,3],[30,-45,-30]])
-    for(let i=0;i<3;i++){
-      box(pick([grey,blue]),34,36-i*37,28,3.7,12,7,1)
-      box(pencil,35.8,36-i*37,28,2,1.12,6)
-    }
+    tube(pencil,.49,[[-48,-12,1.87],[-43,-6,2.12],[-43,1,2.05],[-41,3,2.1]])
   })
+  box(voidBlue,239,160,-204,30,266,153)
+  box(voidBlue,207,167,-201,30,190,43)
+  box(voidBlue,165,269,-181,184,74,55)
+  box(voidBlue,172,247,-180,124,60,60,0,.13)
 
   // Bent awning spine, hanging bottles in wire collars, and a fluorescent
   // under-canopy. Each metal panel and cable curves around its neighbours.
-  const patina=surface('#769cb3',.04,'#496583')
-  const aqua=surface('#90c9c1',.05,'#6a96ac')
-  for(let i=0;i<11;i++){
-    const z=-190-i*21
-    const x=39-i*6.31
-    const y=219-i*4.25
-    at(x,y,z,.288,0,()=>{
-      box(lapis,-1,11,0,11.8,21.7,24,.19)
-      box(i%3?teal:petrol,-7,10,0,.43,20,20.7)
-      box(blueBlack,-1,-.19,0,15.8,3.91,23.1)
-      box(blueBlack,60,11,0,131,10,25)
-      box(i<6?aqua:patina,58,4.6,0,109.9,5.1,24.43)
-      if(i%2===1)box(aqua,76,2.22,-10,90,.91,1.31)
-      mark(dryBlue,.28,[-7.4,2,-9],[-7.4,3,-6],[-7.4,9,0],[-7.4,10,7])
-      if(i<8){
-        const h=20+drift(4),r=3.08+.77*rand()
-        round(nib,0,-4,0,.31,6)
-        bottle(0,-5-h,0,r,h,i+2)
-        round(stone,0,-4,0,r*.62,1.43)
-        tube(charcoal,.35,[[-3,0,0],[-3,-6,.2],[-2,-7,2],[1,-7,3],[2,-6,2],[2,0,1]])
+  const aqua=surface('#89c4b9',.05,'#6993ad')
+  const canopy=surface('#334a6c',.07,'#233256')
+  // A single cloth underside keeps the pool of light continuous across the ribs.
+  const lining=new T.PlaneGeometry(133,219,19,34)
+  const v=lining.attributes.position
+  for(let i=0;i<v.count;i++){
+    const a=v.getX(i)+66.5,b=v.getY(i)+109.5
+    v.setXYZ(i,-42+a+.338*b,174+.19*b+sin(a*.052)*2.3+.145*a,-395+b)
+  }
+  lining.computeVertexNormals()
+  add(aqua,lining)
+  for(let i=0;i<12;i++){
+    const z=-163-i*21
+    const x=36.5-i*6.53, y=211.3-i*4.38
+    at(x,y,z,.325,0,()=>{
+      box(lapis,0,15,0,11.8,30,23.61,.32)
+      box(i%3?canopy:petrol,-6.45,12.7,0,.43,25.5,21.57)
+      box(blueBlack,-.7,-.4,0,15.8,3.9,22.54)
+      box(night,64,34,0,133,13,24)
+      mark(dryBlue,.28,[-7.4,2,-9],[-7.4,3,-6],[-7.4,9,0],[-7.4,13,9])
+      if(i&&i<11){
+        const h=21+drift(5),r=2.16+rand()*.41
+        round(nib,1,-3,0,.6,6)
+        bottle(1,-5-h,0,r,h,i===1?4:i%3===0?0:i)
+        round(stone,1,-4,0,r*.62,1.43)
+        tube(charcoal,.35,[[-3,0,0],[-3,-5,.2],[-2,-7,2],[1,-7,3],[2,-6,2],[3,0,1]])
+        mark(nib,.3,[-1.7,-18,2.33],[-1.5,-24,2.37],[.26,-25,2.83],[1.89,-25,2.8])
       }
     })
   }
-  for(let k=0;k<4;k++) {
-    let x=19+18*k
-    tube(blueBlack,1.27,[[x+10,264,-139],[x+17,245,-168],[x+17,239,-189],[x+5,229,-212],[x-4,224,-242],[x-33,208,-350]])
+  for(let k=0;k<3;k++){
+    tube(k===1?teal:blueBlack,.73+k*.25,[[53-4*k,249,-120],[37-4*k,236,-172],[19-4*k,216,-227],[-9-4*k,199,-311],[-34-4*k,188,-378]])
   }
-  tube(stone,1.4,[[27,237,-177],[24,229,-194],[12,220,-231],[1,208,-266],[-12,193,-323],[-28,182,-390]])
-  tube(pencil,.41,[[49,219,-202],[52,203,-212],[54,201,-229],[54,206,-242],[53,199,-247],[50,192,-259],[41,189,-296],[35,178,-338],[23,172,-371]])
-  for(const [x,y,z] of [[53,205,-216],[53,198,-228],[53,200,-251],[43,189,-287],[32,176,-340],[22,171,-373]]) {
-    round(stone,x,y-1.4,z,.81,3)
-    round(charcoal,x,y-3.1,z,1.35,.94)
-    blob(milk,x,y-5.82,z,1.95,3.27,1.84)
-    mark(pale,.17,[x-1.67,y-4,z+1.2],[x-1.87,y-5.89,z+1.22],[x-.11,y-8.93,z+.84])
-    glow(x,y-6,z+2,52,54,'#92ffe6',.28,.022)
+  const strand=[[95,218,-201],[86,212,-211],[80,203,-220],[72,199,-225],[64,196,-262],[55,190,-286],[49,184,-303],[42,180,-313],[27,170,-335]]
+  tube(pencil,.46,strand)
+  tube(nib,.28,strand.map(([x,y,z])=>[x+.5,y+.48,z-.1]))
+  tube(pencil,.36,[[52,180,-323],[43,171,-326],[36,163,-321],[35,158,-319],[31,156,-319]])
+  for(const [x,y,z] of strand.filter((v,i)=>i===1||i===3||i===4||i>=7)){
+    round(stone,x,y-1.4,z,1.37,3)
+    round(charcoal,x,y-3.1,z,1.47,.93)
+    blob(milk,x,y-6.58,z,2.16,3.64,2.14)
+    mark(pale,.18,[x-1.67,y-4,z+1.2],[x-1.87,y-5.89,z+1.22],[x-.11,y-8.93,z+.84])
+    glow(x,y-6,z+2,39,44,'#a0ffec',.21,.018)
   }
-  box(mint,61,201,-284,15,2,139)
-  box(milk,61,199,-284,5,2,137)
-  glow(81,207,-193,110,64,'#85ffe5',.27,.015)
-  glow(37,185,-302,107,92,'#61f7d2',.34,.035)
+  glow(73,218,-205,126,82,'#94ffe8',.42,.015)
+  glow(37,184,-302,103,103,'#a0ffec',.31,.028)
   // Air duct and the loose cables secured around the hood.
-  at(86,238,-190,-.175,0,()=>{
+  at(82,235,-177,-.45,-.21,()=>{
     box(charcoal,0,0,0,55,38,47,3)
     box(blueBlack,0,0,24.21,53,36,3.11,.71)
     box(stone,-27,0,0,2,35,42,1)
@@ -629,35 +541,12 @@ export function createNight(){
       tube(i%2?charcoal:nib,.52,[[-52,29-y,9],[-30,19-y,15],[-27,10-y,25],[-28,-14,26],[-10,-20,27-i],[16,-24+i,23],[31,-15+y*.34,21],[46,-18+y,-11],[54,-16+y,-34]])
     }
   })
-  // Rice cooker and steam pot behind the bartender.
-  box(stone,69,83,-334,71,90,42)
-  box(chrome,69,129,-331,80,4,52)
-  round(grey,51,144,-324,17,26)
-  round(chrome,51,157,-324,18,2)
-  round(charcoal,51,159,-324,3.4,3)
-  round(stone,79,139,-329,9,16)
-  round(pale,79,148,-329,10,1.2)
-  for(const x of [42,59,76]){
-    box(lapis,x,113,-313,12,20,3)
-    round(ice,x,119,-311,1.9,1.6,2)
-    box(teal,x,80,-313,13,34,3)
+  // Dark service passage behind the beer case.
+  box(voidBlue,261,128,-206,60,260,231)
+  box(night,235,121,-279,26,220,37)
+  for(const d of [0,1,2]){
+    tube(d===1?charcoal:voidBlue,1.14,[[159+d,228,-193],[154+d,217,-192],[166+d,207,-202],[191+d,208,-221],[194+d,193,-223],[196+d,159,-219],[207,113,-213],[220,75,-206]])
   }
-  box(voidBlue,202,134,-259,91,211,59)
-  box(night,169,155,-221,22,171,58)
-  box(voidBlue,212,156,-207,80,124,37)
-  box(lapis,183,195,-135,24,27,161)
-  for(let j=0;j<6;j++){
-    const z=-69-23*j
-    box(night,173,185,z,14,27,20)
-    box(blueBlack,165,184,z,4,24,19)
-    for(let n=0;n<4;n++)box(stone,162.2,179+n*3.35,z,1.52,1.33,13)
-  }
-  box(stone,156,165,-190,12,25,9,1)
-  box(lapis,155,165,-185,8,21,5,.64)
-  round(lapis,152,185,-191,3.36,22)
-  tube(blueBlack,1.1,[[152,191,-191],[162,190,-183],[173,186,-172]])
-  tube(voidBlue,2.5,[[128,218,-215],[151,226,-202],[161,207,-186],[161,183,-187],[158,132,-188],[162,78,-206]])
-  tube(blueBlack,1.9,[[119,220,-219],[142,222,-202],[150,212,-193],[154,177,-183],[153,161,-181]])
   // Complete the opposite frontage and bar ends for views along the lane.
   for(let i=0;i<5;i++){
     const z=94-i*53
@@ -669,7 +558,7 @@ export function createNight(){
     }
   }
   for(let i=0;i<4;i++){
-    const x=226+33*i
+    const x=267+33*i
     box(stone,x,111,-283,32.7,207,74)
     box(blueBlack,x,134,-243,31,120,6)
     for(let j=0;j<4;j++)box(lapis,x,97+23*j,-229,33,3,18)
@@ -743,14 +632,14 @@ export function createNight(){
   }
 
   for(let i=0;i<4;i++){
-    const x=187,y=169-i*19
+    const x=253,y=169-i*19
     const z=-143+i*19
     tube(i===2?teal:lapis,1.65,[[x+4,202,z],[x,187,z],[x-5,y,z-2],[x-8,y-2,z-16],[x-10,y-1,z-31],[x-6,188,z-56]])
   }
 
   // Counter-top cooker and take-out window, with switchgear, notices
   // and the replacement patch which is still waiting for a coat of paint.
-  at(-20,137,-378,-.06,.011,()=>{
+  at(-19,125,-378,-.06,.011,()=>{
     box(lapis,0,0,0,39,51,4,1)
     box(grey,0,0,2.53,35,47,2,.51)
     for(let j=0;j<5;j++)box(lapis,0,14-j*3,4,27,1.17,.58)
@@ -774,8 +663,8 @@ export function createNight(){
     })
   })
   for(let k=0;k<4;k++){
-    const z=-345-k*9
-    tube(k===2?grey:stone,1.47,[[-161,176,z],[-158,174,z],[-150,168,z+1],[-148,118,z],[-149,91,z],[-152,61,z-6],[-152,9,z-2]])
+    const z=-334-k*6
+    tube(k===2?grey:stone,1.47,[[-161,176,z],[-158,174,z],[-150,168,z+1],[-159,118,z],[-160,91,z],[-162,61,z-6],[-162,9,z-2]])
     round(lapis,-148,147,z,2.16,3)
     round(lapis,-150,88,z,2.2,2.19)
   }
@@ -785,15 +674,15 @@ export function createNight(){
   }
   // Small wear marks on long edges and the legs of the counter.
   for(let j=0;j<15;j++){
-    const z=-160-j*11
+    const z=-177-j*11
     mark(j%3?dryBlue:pale,.16,[-22.16,96,z],[-22.23,96+drift(.59),z-5],[-22.25,96.25,z-10])
     mark(nib,.24,[-22.19,91,z],[-22.26,91.13,z-2],[-22.24,90.7,z-5])
   }
   for(let k=0;k<3;k++){
-    const x=-128+k*18
+    const x=-170+k*11
     round(lapis,x,123,31,2.41,196)
     for(const h of [78,125,206])round(stone,x,h,31,3.11,3)
-    tube(stone,.63,[[x,206,31],[x-2,206,8],[x+2,213,-28],[x+16,210,-67],[x+17,181,-104]])
+    tube(stone,.63,[[x,206,31],[x-2,206,8],[x+2,213,-28],[x-10,212,-71],[x-9,188,-141]])
   }
   at(-111,147,23,PI,-.04,()=>{
     box(stone,0,0,0,27,39,12,1)
@@ -806,7 +695,7 @@ export function createNight(){
       t('開市予定',10,336,508,75,'#f0ddb6',null,4)
     })
   })
-  at(-23,90,-377,0,-.018,()=>{
+  at(-23,70,-377,0,-.018,()=>{
     box(mint,0,0,0,38,18,1)
     label(0,0,1,36,15,(t,g)=>{
       t('今夜のおすすめ',3,95,500,168,'#2a2435',null,4)
@@ -819,13 +708,26 @@ export function createNight(){
     tube(stone,.74,[[9,y,-376],[11+k*2,y,-378],[12+k*2,y-6,-378],[12+k*2,61,-378],[16+k*2,49,-378],[17+k*2,22,-380]])
   }
   // Joints where the service feeds enter the canopies and lamp brackets.
-  box(lapis,124,219,-215,18,11,16,1.7)
-  box(blueBlack,120,219,-207,11,8,7,.87)
-  for(let k=0;k<3;k++)round(charcoal,117+3*k,219,-202,1.11,4,2)
+  tube(nib,.74,[[81,225,-154],[89,212,-158],[96.4,208,-166],[113,203,-177],[129,202,-185]])
+  tube(pencil,.71,[[116,223,-217],[120,215,-221],[121,205,-228],[119,204,-236],[116,199,-243],[122,198,-231],[132,194,-219],[141,195,-211]])
   tube(stone,1.32,[[-161,187,-301],[-151,187,-306],[-138,187,-312],[-138,168,-312]])
   tube(stone,1.31,[[-64,170,-365],[-64,182,-365],[-52,186,-365],[-43,187,-353],[-43,189,-330]])
-  round(stone,-151,3.86,-456,1.32,44,1)
-  for(const x of [-169,-133])round(charcoal,x,4,-473,1.31,34,2)
+  round(stone,-151,3.86,-468,1.32,44,1)
+  // Warm reflected nicks in the pipes and a handful of dry marks binding
+  // the awning to the fascia above the line of bottles.
+  mark(pale,.38,[-130,164,-174],[-124,173.6,-174],[-119,174.9,-177],[-115,175.7,-181])
+  tube(pencil,.67,[[-135,190,-185],[-132,188,-177],[-129,175,-170],[-131,169,-172],[-133,163,-173]])
+  for(let k=0;k<8;k++){
+    const z=-175-26*k,x=31-k*8.09,y=209-k*5.41
+    mark(nib,.44,[x-2.84,y+2,z+3],[x-3.66,y+6.1,z-1],[x-5.42,y+16.6,z-6],[x-3.3,y+18,z-7])
+    mark(dryBlue,.29,[x-3.9,y+6,z-.19],[x-4.7,y+10.84,z-3],[x-6.17,y+16.6,z-5.62])
+  }
+  tube(pencil,.87,[[39,221,-145],[24,209,-185],[14,201,-213],[-2,194,-264],[-20,181,-317],[-31,172,-349]])
+  tube(blueBlack,.74,[[37,226,-145],[22,214,-185],[12,208,-213],[-4,198,-264],[-22,186,-317],[-33,179,-349]])
+  for(const [x,y,z] of [[95,218,-201],[64,196,-262],[27,170,-335]]){
+    tube(pencil,.26,[[x-2,y+8,z+2],[x,y,z],[x-1,y-.6,z+2],[x-3,y+2,z+2],[x-1,y+3,z+2],[x,y,z]])
+  }
+  for(const x of [-169,-133])round(charcoal,x,4,-476,1.31,21,2)
   for (const [m,parts] of batches){
     const geometry=batchSurfaces(parts)
     const mesh=new T.Mesh(geometry,m)
@@ -834,12 +736,14 @@ export function createNight(){
   }
   batches.clear()
   const actors=addPatrons(scene)
-  function update(t){
+  function update(t,dt,settings=nightTiming){
+    const {body,hand,eyes}=characterTime(T.MathUtils.euclideanModulo(t,nightSeconds),settings)
+    const beat=body*2*PI/nightSeconds
     for(const {m,strength,pulse,phase} of glows){
-      m.opacity=strength*(1+pulse*(.67*sin(t*2.7+phase)+.24*cos(Math.floor(12*t)*4.96+phase)))
+      m.opacity=strength*(1+pulse*(.67*sin(beat*5+phase)+.24*cos(beat*31+phase)))
     }
-    actors(t)
+    actors(body,hand,eyes)
   }
   update(0)
-  return {camera,target,scene,update}
+  return {camera,target,scene,update,loopSeconds:nightSeconds}
 }

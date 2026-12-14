@@ -22,6 +22,7 @@ export function paint(hex, options={}) {
   m.name=region+' / '+hex
   m.userData.region=region
   m.userData.glaze=!!options.glaze
+  if(options.water)m.userData.water=true
   m.userData.pigment=[...base,overlap,...dark,Math.max(0,regions.indexOf(region)),...bright,spec,seed,Number(unink),0,0,...reserve]
   materials.set(key,m)
   return m
@@ -46,7 +47,8 @@ function light(out,offset,source){
 
 export function setPaint(out,settings,study) {
   brush.viewAware.value=Number(settings.viewAware)
-  out.set([settings.strategy,settings.palette,Number(study.id==='platform'),study.scale,
+  const station=study.id==='last-train'?2:Number(study.id==='platform')
+  out.set([settings.strategy,settings.palette,station,study.scale,
     settings.wet,settings.rough,settings.coverage,brush.viewAware.value,
     ...color(study.paper),Number(settings.lineOnly)],36)
   light(out,48,settings.figure)
@@ -77,8 +79,24 @@ export function setPaint(out,settings,study) {
 export function paintLayers(geometry,field) {
   const p=geometry.attributes.position
   const weights=new Float32Array(p.count*3)
-  for(let i=0;i<p.count;i++)weights.set(field(p.getX(i),p.getY(i),p.getZ(i)),3*i)
+  let glaze
+  for(let i=0;i<p.count;i++){
+    const [heat,reflection,edge,load]=field(p.getX(i),p.getY(i),p.getZ(i),i)
+    weights[3*i]=heat
+    weights[3*i+1]=reflection
+    weights[3*i+2]=edge
+    if(load!=null){
+      glaze??=new Float32Array(p.count)
+      glaze[i]=load
+    }
+  }
   geometry.setAttribute('paintLayers',new T.BufferAttribute(weights,3))
+  if(glaze)geometry.setAttribute('undertone',new T.BufferAttribute(glaze,1))
+}
+// Optional fourth component of paintLayers. A positive load adds the
+// tint, a negative load lifts paint. Set strength to zero on a dry copy.
+export function glazeColor(mesh,tint,strength=1){
+  mesh.userData.glaze=[...color(tint),strength]
 }
 export function layerColors(mesh,accent,strength,bounce,amount,shift=0) {
   const rgb=value=>value?.isMaterial?value.userData.pigment.slice(0,3):color(value).toArray()

@@ -79,7 +79,7 @@ export async function createBoxPhysics(parts){
     body.applyImpulseAtPoint(impulse,point,true)
   }
 
-  function step(dt){
+  function step(dt,publish=true){
     if(disposed||dt<=0||!Number.isFinite(dt))return
     lag+=Math.min(.1,dt)
     while(lag>=timestep){
@@ -87,6 +87,7 @@ export async function createBoxPhysics(parts){
       world.step()
       lag-=timestep
     }
+    if(!publish)return
     for(const {mesh,body} of bodies.values()){
       mesh.position.copy(body.translation())
       mesh.quaternion.copy(body.rotation()).normalize()

@@ -22,17 +22,29 @@ export function lensParameters(settings){
   return {theta,barrel,scale,overscan}
 }
 
+// Arch the horizon around the centre of the fitted sheet. Increasing
+// the arch stretches the lower corners and leaves the zenith in place.
+function arch(point,{horizon,lensExtentSq=1},aspect,inverse=false){
+  if(!horizon)return point
+  const diagonal=Math.sqrt((1+aspect*aspect)/lensExtentSq)
+  const x=point.x*aspect/diagonal
+  const amount=horizon*Math.min(1,x*x)
+  const top=Math.min(1,.48*diagonal)
+  point.y=inverse?(point.y-amount*top)/(1-amount):point.y+amount*(top-point.y)
+  return point
+}
 export function sensorPoint(point, settings, aspect=16/9){
   const {theta,barrel,scale}=lensParameters(settings)
-  const r2=(point.x*point.x*aspect*aspect+point.y*point.y)/(aspect*aspect+1)
-  return point.clone().multiplyScalar(magnification(r2*(settings.lensExtentSq??1),theta,barrel,scale))
+  const p=arch(point.clone(),settings,aspect)
+  const r2=(p.x*p.x*aspect*aspect+p.y*p.y)/(aspect*aspect+1)
+  return p.multiplyScalar(magnification(r2*(settings.lensExtentSq??1),theta,barrel,scale))
 }
 
 // Invert the same monotone radial map for the annotations.
 // Bisection stays stable at strong fisheye and for negative distortion.
 export function paperPoint(sensor,settings,aspect=16/9) {
   const {theta,barrel,scale}=lensParameters(settings)
-  if(!theta&&!barrel)return sensor.clone().multiplyScalar(1/scale)
+  if(!theta&&!barrel)return arch(sensor.clone().multiplyScalar(1/scale),settings,aspect,true)
   const radius=Math.hypot(sensor.x*aspect,sensor.y)/Math.hypot(aspect,1)
   if(radius<1e-8)return sensor.clone()
   let a=0,b=1
@@ -42,5 +54,5 @@ export function paperPoint(sensor,settings,aspect=16/9) {
     if(projected>radius)b=r
     else a=r
   }
-  return sensor.clone().multiplyScalar((a+b)*.5/radius)
+  return arch(sensor.clone().multiplyScalar((a+b)*.5/radius),settings,aspect,true)
 }

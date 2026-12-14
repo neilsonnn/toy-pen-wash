@@ -7,70 +7,153 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #art.lifting{cursor:crosshair}
 #gpu{display:block;width:100%;height:100%}
 #loading{display:grid;place-content:center;padding:8%;background:#faf8f5}
-#comparison{--split:50%;margin:auto;overflow:hidden;pointer-events:none}
-#wipe{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
-#original{display:block;width:100%;height:100%;user-select:none}
+#comparison{
+  --split:calc(50% + var(--page-width) * var(--offset,0));
+  overflow:hidden;pointer-events:none
+}
+/* Cover the margins on the reference side, even when orbiting a model. */
+#wipe{background:var(--paper);clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#frame:not(.recording) #comparison:has(#divider[aria-valuenow="100"]) #wipe{clip-path:none}
+#original{
+  position:absolute;inset:0;margin:auto;width:var(--page-width);height:var(--page-height);user-select:none
+}
 #divider{
   position:absolute;top:0;bottom:0;left:var(--split);width:20px;transform:translateX(-50%);
+  height:var(--page-height);margin:auto 0;
   pointer-events:auto;cursor:ew-resize;touch-action:none;outline:none
 }
-#divider::before,#divider::after{content:'';position:absolute;left:50%;background:white;box-shadow:0 0 4px #0007}
-#divider::before{inset:0 auto 0 50%;width:2px;transform:translateX(-50%)}
-#divider::after{top:50%;width:7px;height:30px;transform:translate(-50%,-50%);border-radius:5px}
-#divider:hover::after,#divider:focus-visible::after{width:10px;box-shadow:0 0 0 2px #39a5db}
+
+#divider::before{
+  content:'';position:absolute;inset:0 auto 0 50%;width:2px;background:#2b2831;
+  transform:translateX(-50%);box-shadow:0 0 0 1px #ffffffe0;
+  clip-path:polygon(-50% 0,118% 0,170% 35%,119% 77%,145% 100%,-20% 100%,-70% 61%,-30% 18%)
+}
+#divider svg{
+  width:30px;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  stroke:#2b2831;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round
+}
+#divider:is(:hover,:focus-visible) svg{stroke:#cd422c}
+#divider[aria-valuenow="100"]{transform:translateX(-100%)}
+#divider[aria-valuenow="100"]::before{left:100%}
+#divider[aria-valuenow="100"] svg{left:0}
+#art.boxStudy ~ #comparison #wipe{display:none}
+
+:root{
+  --top:calc(env(safe-area-inset-top) + clamp(9px,2.1vh,24px));
+  --left:calc(env(safe-area-inset-left) + clamp(10px,1.65vw,32px));
+  --right:calc(env(safe-area-inset-right) + clamp(10px,1.65vw,32px))
+}
+#tools{
+  --ink:#282632;--accent:#d34430;--halo:#fffaf2cd;
+  color:var(--ink);user-select:none;-webkit-user-select:none
+}
+#tools.dark{--ink:#edeae7;--accent:#ee6249}
+#tools svg{
+  display:block;fill:none;stroke:currentColor;stroke-width:1.65;
+  stroke-linejoin:round;stroke-linecap:round;overflow:visible;pointer-events:none
+}
+#tools button{
+  appearance:none;position:relative;padding:0;cursor:pointer;background:none;
+  border:0;color:inherit;touch-action:manipulation
+}
+#tools :is(button:focus-visible,#track:has(:focus-visible)){
+  outline:2px dashed var(--accent);outline-offset:2px;border-radius:6px
+}
+#picker,#settings{top:var(--top)}
+#tools:not(.dark) :is(#picker,#settings){filter:drop-shadow(0 0 1.25px var(--halo)) drop-shadow(0 0 3px var(--halo))}
+/* Let the pen reverse over light areas of a dark scene or its comparison.
+   Keep the red selection ring and thumb in normal ink. */
+#tools.dark #picker svg:not(.thumb),#tools.dark #settings{mix-blend-mode:difference}
+#picker{
+  position:absolute;left:var(--left);width:min(320px,100vw - var(--left) - var(--right) - 58px);
+  pointer-events:none
+}
+#picker :is(button,label,input){pointer-events:auto}
+#scenes{display:grid;grid-template-columns:88fr 109fr 107fr;gap:2.6%}
+#scenes button{height:44px}
+#scenes svg{margin:auto;width:80%;transform:rotate(-1.7deg)}
+#scenes button:nth-child(2) svg{transform:rotate(.7deg)}
+#scenes button::after{
+  content:'';position:absolute;inset:0 -3%;opacity:0;
+  background:var(--accent);pointer-events:none;
+  mask:url('./circle.svg') center / 100% 100% no-repeat
+}
+#scenes [aria-pressed=true]::after{opacity:1}
+#scenes button:nth-child(2)::after{transform:rotate(2.5deg)}
+#scenes button:nth-child(3)::after{transform:rotate(-2deg)}
+#compare-tools{display:flex;align-items:center;gap:6%;padding-left:3%;margin-top:1px}
+#compare-tools label{width:25%}
+#compare-tools label svg{width:100%;stroke-width:1.58;transform:rotate(-2deg)}
+#picker.linework .reference,#picker:not(.linework) .linework{display:none}
+#track{position:relative;flex:1;height:40px;display:flex;align-items:center}
+#track .rail{width:100%;height:24px;stroke-width:1.45}
+#track .thumb{
+  position:absolute;left:var(--reveal,0%);width:18px;
+  transform:translateX(-50%);color:var(--accent);stroke-width:1.15
+}
+#reveal{
+  position:absolute;left:-10px;top:0;margin:0;width:calc(100% + 20px);
+  height:100%;appearance:none;cursor:ew-resize;touch-action:none;opacity:0
+}
+#reveal::-webkit-slider-thumb{appearance:none;width:20px;height:40px}
+#reveal::-moz-range-thumb{width:20px;height:40px;border:none}
+#reset-view,#turnaround{width:40px;height:40px}
+#turnaround{margin-right:-6%}
+#turnaround svg{width:28px;margin:auto}
+#tools #turnaround[aria-pressed=true]{color:var(--accent)}
+#reset-view svg{width:25px;margin:auto}
+#tools #settings{position:fixed;width:44px;height:44px;right:var(--right)}
+#settings svg{width:29px;margin:auto}
+#settings[aria-expanded=false] .close,#settings[aria-expanded=true] .sliders{display:none}
+@media(hover:hover){
+  #tools button:hover{color:var(--accent)}
+  #track:hover .thumb{transform:translateX(-50%) scale(1.13)}
+}
+@media(max-width:365px){
+  #compare-tools{gap:5%}
+  #reset-view,#turnaround{width:34px}
+  #turnaround{margin-right:-5%}
+}
+@media(orientation:landscape) and (max-width:920px){
+  #picker{width:clamp(232px,35vw,320px)}
+}
 body .lil-gui.root.autoPlace{
-  --gutter-left:max(8px,env(safe-area-inset-left));
-  --gutter-right:max(8px,env(safe-area-inset-right));
-  top:env(safe-area-inset-top);
-  right:var(--gutter-right);
-  max-width:calc(100vw - var(--gutter-left) - var(--gutter-right));
-  max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  --panel-top:calc(var(--top) + 50px);
+  top:var(--panel-top);right:var(--right);
+  max-width:calc(100vw - var(--left) - var(--right));
+  max-height:calc(100dvh - var(--panel-top) - env(safe-area-inset-bottom) - 10px);
+  --background-color:#26252c;--widget-color:#434148;
+  --number-color:#f1ad95;--string-color:#f8e4cc;--title-background-color:#1e1d24;
+  border-radius:4px;overflow:hidden
 }
-body .lil-gui.root>.title{flex:none}
+body .lil-gui.root>.title{display:none}
 body .lil-gui.root>.children{min-height:0;overscroll-behavior:contain}
-body .lil-gui.quick{
-  --name-width:auto;
-  position:fixed;top:env(safe-area-inset-top);left:var(--gutter-left);
-  width:max-content;max-width:calc(100vw - var(--gutter-left) - var(--gutter-right));
+@media(max-width:660px){
+  body .lil-gui.root.autoPlace{--panel-top:calc(var(--top) + 92px)}
 }
-body .quick>.title{display:none}
-body .quick>.children{display:flex;align-items:center}
-body .quick .controller{padding:0 8px;min-width:0}
-body .quick .controller>.name{padding-right:7px}
-body .quick .controller .widget{min-width:0}
-body .quick .controller.option .widget{width:99px}
-body .quick .controller.number .widget{width:159px}
-body .quick .controller.number input{min-width:32px;width:32px}
-body .quick .controller:is(.boolean,.function){flex:none;white-space:nowrap}
-body .quick .controller.function button{padding:0 8px}
-@media(max-width:880px),(pointer:coarse) and (max-width:990px){
-  body .lil-gui.root.autoPlace{
-    top:calc(46px + env(safe-area-inset-top));
-    max-height:calc(100dvh - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  }
-  body .quick .controller{padding:0 5px}
+
+/* The capture frame stays aligned at every point in a wipe, even if the
+   recording monitor is wider or taller than the drawing. */
+#frame.recording{
+  width:min(100vw,100dvh * var(--aspect));
+  height:min(100dvh,100vw / var(--aspect));
+  margin:auto;overflow:hidden
 }
-@media(max-width:590px){
-  body .quick .controller.option>.name,body .quick .controller.number input{display:none}
-  body .quick .controller.option{flex:none}
-  body .quick .controller.option .widget{width:88px}
-  body .quick .controller.number .widget{width:125px}
-  body .quick .controller.function button{padding:0 5px}
-  body .quick .controller>.name{padding-right:4px}
-  body .lil-gui.quick{--widget-height:25px;--spacing:4px;--font-size:11px}
+.recording #divider{display:none}
+.recording #wipe{clip-path:inset(0 calc(100% - var(--visible)) 0 0)}
+.recording .right #wipe{clip-path:inset(0 0 0 calc(100% - var(--visible)))}
+.recording.wiping::after{
+  content:'';position:absolute;top:0;bottom:0;left:var(--seam);
+  width:1px;background:#fffc;box-shadow:0 0 2px #0006;pointer-events:none
 }
-@media(max-width:390px){
-  body .quick .controller{padding:0 3px}
-  body .quick .controller.option .widget{width:80px}
-  body .quick .controller.function button{padding:0 3px}
+
+.recording #boxNotes{display:none}
+
+.reelHand{
+  position:absolute;width:clamp(19px,3.6vmin,44px);pointer-events:none;
+  transform:translate(-42%,-19%);filter:drop-shadow(0 1px 1px #14102255)
 }
-@media(max-width:354px){
-  body .quick .controller.number>.name{font-size:0}
-  body .quick .controller.number>.name::after{content:'Ref.';font-size:var(--font-size)}
-}
-/* Let the list scroll above the original on tall phones. */
-@media(max-aspect-ratio:3/4){
-  body:has(#art:not(.boxStudy)) .lil-gui.root.autoPlace{
-    max-height:max(116px,calc(50dvh - 100vw * 408 / 1456 - 52px - env(safe-area-inset-top)));
-  }
-}
+.reelHand.gripping{transform:translate(-50%,-50%)}
+.reelHand svg{display:block;width:100%}
+.reelHand .closed,.reelHand.gripping .open{display:none}
+.reelHand.gripping .closed{display:block}

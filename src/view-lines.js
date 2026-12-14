@@ -4,16 +4,15 @@
 // serves both sides, independently of the pose, scale and camera projection.
 import * as T from 'three'
 import { brush, ink } from './paint.js'
+import { portraitView } from './portrait-view.js'
 
 const V = (x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const {sin,cos,PI}=Math
 
 function faceSurface(scene,head){
-  // Rei's head geometry is bone-local. The suit's is part of a single
-  // skinned batch, so its inverse bind transform takes us back to the ear.
+  // The two skin batches include the head in the same space as
+  // the rest of the body. Project onto the neutral skull at its pivot.
   const isSkin=o=>o.isMesh && o.material.userData.region==='skin'
-  const skin=head.children.find(isSkin)
-  if(skin)return new T.Mesh(skin.geometry,skin.material)
   let face
   scene.traverse(o=>{
     if(face||!o.isSkinnedMesh||!isSkin(o))return
@@ -29,11 +28,12 @@ function faceSurface(scene,head){
 // collapses each ring to its centre so the line thins into the next drawing
 // without alpha blending or interfering with the pigment ID render target.
 function nib(variable=true){
-  const pos=[], axis=[], indices=[]
+  const pos=[], axis=[], indices=[], rings=[]
   function path(points,radius){
     if(points.length<2)return
     const curve=new T.CatmullRomCurve3(points)
     const steps=4*(points.length-1)
+    if(variable)rings.push({start:pos.length/3,count:(steps+1)*5,step:5,sides:5})
     const frame=curve.computeFrenetFrames(steps,false)
     for(let j=0;j<=steps;j++){
       const t=j/steps
@@ -62,7 +62,10 @@ function nib(variable=true){
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
     g.morphAttributes.position=[new T.Float32BufferAttribute(axis,3)]
-    if(variable)g.userData.penMorph=true
+    if(variable){
+      g.userData.penMorph=true
+      g.userData.strokeRings=rings
+    }
     g.setIndex(indices)
     g.computeVertexNormals()
     return g
@@ -85,6 +88,7 @@ export function viewDrawing(head,material,name,window){
     mesh.userData.inkWindow=window
     mesh.visible=!!window.defaultOn
     head.add(mesh)
+    return mesh
   }
   return {path,finish}
 }
@@ -153,6 +157,8 @@ function drawings(surface,id){
       front(.32,[2.88,-2.09],[3.26,-2.11],[3.66,-2.02])
       const turn=sheet('Angle of jaw',56,111,true)
       turn(.44,[1.01,-4.04],[1.34,-4.68],[1.512,-5.08])
+      const chin=sheet('Chin return',53,119,true)
+      chin(.35,[4.51,-8.88],[3.74,-8.363],[3.04,-7.76],[2.21,-7.085])
       const ear=sheet('Nape',96,155,true)
       ear(.43,[-1.09,-3.29],[-1.09,-3.86],[-.92,-4.13])
     }
@@ -170,24 +176,25 @@ export function viewLines(scene,camera,id){
     layers.forEach(({geometry,color,name,side,from,to})=>{
       const mesh=new T.Mesh(geometry,color)
       mesh.name='View ink / '+name+(side===1?' L':' R')
-      mesh.userData.inkWindow={side,from,to}
+      mesh.userData.inkWindow={side,from,to,orbit:name==='Lower lid'}
       head.add(mesh)
     })
-    return {head,strokes:head.children.filter(o=>o.userData.inkWindow)}
-  }).filter(a=>a.strokes.length)
+    return {head,portrait:portraitView(head,id),strokes:head.children.filter(o=>o.userData.inkWindow)}
+  }).filter(a=>a.strokes.length||a.portrait)
   if(!actors.length)return ()=>{}
   const eye=V(), origin=V(), rotation=new T.Quaternion()
-  function update(enabled=brush.viewAware.value){
-    for(const {head,strokes} of actors){
-      if(camera.isOrthographicCamera)camera.getWorldDirection(eye).negate()
-      else camera.getWorldPosition(eye).sub(head.getWorldPosition(origin)).normalize()
+  function update(enabled=brush.viewAware.value,view=camera){
+    for(const {head,strokes,portrait} of actors){
+      if(view.isOrthographicCamera)view.getWorldDirection(eye).negate()
+      else view.getWorldPosition(eye).sub(head.getWorldPosition(origin)).normalize()
       eye.applyQuaternion(head.getWorldQuaternion(rotation).invert())
+      portrait?.(eye)
       const yaw=Math.atan2(eye.x,eye.z)*180/PI
       const level=1-T.MathUtils.smoothstep(Math.abs(eye.y),.6,.89)
       for(const stroke of strokes){
-        const {side,from,to,fade=8,defaultOn=false}=stroke.userData.inkWindow
+        const {side,from,to,fade=8,defaultOn=false,pressure:pose=1}=stroke.userData.inkWindow
         const envelope=Math.min(side*yaw-from,to-side*yaw)
-        const pressure=enabled?level*T.MathUtils.smoothstep(envelope,0,fade):Number(defaultOn)
+        const pressure=enabled?pose*level*T.MathUtils.smoothstep(envelope,0,fade):Number(defaultOn)
         stroke.visible=pressure>.03
         stroke.morphTargetInfluences[0]=1-pressure
       }

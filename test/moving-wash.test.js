@@ -5,10 +5,43 @@ import {
   PerspectiveCamera, Skeleton, SkinnedMesh, Uint16BufferAttribute,
 } from 'three'
 import { createMotionWash } from '../src/moving-wash.js'
-import { washExposure, createWashCycle } from '../src/wash-cycle.js'
+import { washExposure, washTiming, createWashCycle } from '../src/wash-cycle.js'
 import { batchSurfaces, writeSurfaceAnchors } from '../src/surfaces.js'
 
-test('only the moving instance repaints, on twos, then holds its exact last exposure', () => {
+test('the whole scene repaints on 24s and only moving meshes repaint in between', () => {
+  for (const hz of [24, 60, 144]) {
+    const sample = createMotionWash()
+    const prop = new Mesh(new BoxGeometry())
+    const wall = prop.clone()
+    for (let i = 0; i <= hz; i++) {
+      const seconds = i / hz
+      const { base, motion } = washTiming(seconds)
+      prop.position.x = Math.min(seconds, 6 / 24)
+      prop.updateMatrixWorld()
+      const slow = Math.floor(seconds) * 12
+      const fast = Math.floor(seconds * 12)
+      assert.equal(base, slow)
+      assert.equal(motion, fast)
+      assert.equal(sample(wall, motion, 1, true, base), slow)
+      assert.equal(sample(prop, motion, 1, true, base), Math.max(slow, Math.min(fast, 3)))
+    }
+    // A newly visible object starts on the current wash, even mid-hold.
+    const { base, motion } = washTiming(1.25)
+    assert.equal(sample(wall.clone(), motion, 1, true, base), 12)
+    assert.equal(sample(prop, 1, 1, true, 0), 0)
+  }
+})
+
+test('switching off motion accents, forcing twos and freezing both tracks', () => {
+  assert.deepEqual(washTiming(20 / 24, 12, false), { cel: 1, base: 6, motion: 6 })
+  assert.deepEqual(washTiming(20 / 24, 2, false), { cel: 10, base: 10, motion: 10 })
+  const at20 = washTiming(20 / 24)
+  assert.deepEqual(at20, { cel: 0, base: 0, motion: 10 })
+  assert.deepEqual(washTiming(4, 0, true, at20), at20)
+  assert.deepEqual(washTiming(4, 0), { cel: 0, base: 0, motion: 0 })
+})
+
+test('motion ignores camera moves and solver noise, then holds its last exposure', () => {
   const sample = createMotionWash()
   const jar = new Mesh(new BoxGeometry())
   const shelf = new Group()

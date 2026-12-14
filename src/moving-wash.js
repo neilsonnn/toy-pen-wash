@@ -33,15 +33,15 @@ function moved(matrix, history, offset, scale) {
 
 export function createMotionWash() {
   const items = new WeakMap()
-  function sample(object, exposure, scale, redraw) {
+  function sample(object, exposure, scale, redraw, base = 0) {
     const morph = object.morphTargetInfluences?.[0] ?? 0
     let state = items.get(object)
     if (!state || state.geometry !== object.geometry) {
       const joints = object.isSkinnedMesh ? weightedBones(object.geometry) : []
       const pose = new Float64Array(16 * (1 + joints.length))
-      state = { geometry: object.geometry, pose, joints, morph, exposure: 0, cel: exposure }
+      state = { geometry: object.geometry, pose, joints, morph, base, exposure: base, cel: exposure }
       items.set(object, state)
-    } else if (redraw && exposure === state.cel) {
+    } else if (redraw && exposure === state.cel && base === state.base) {
       // Compare exposure boundaries. Motion between them must not consume
       // the next sample early, even if the object stops before that sample.
       return state.exposure
@@ -56,9 +56,13 @@ export function createMotionWash() {
       active = true
       state.morph = morph
     }
-    // Repose freely inside a drawing, even on a 144 Hz display. A stop
-    // holds the last actual deposit, without snapping back to the first tile.
-    if (redraw && active && exposure !== state.cel) state.exposure = exposure
+    // Between full repaints a stopped mesh holds its last deposit. Reset
+    // on a backward seek so a paused mesh cannot show paint from the future.
+    if (redraw) {
+      if (base !== state.base || exposure < state.cel) state.exposure = base
+      if (active && exposure !== state.cel) state.exposure = exposure
+      state.base = base
+    }
     state.cel = exposure
     return state.exposure
   }

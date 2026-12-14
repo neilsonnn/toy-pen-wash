@@ -8,6 +8,6 @@ export const brushes={
 }
 
 export function brushRecipe({brush,brushSize=1,pooling=1}){
-  const {stamp,length,width}=brushes[brush]??brushes.granulating
+  const {stamp,length,width}=brushes[brush]??brushes.flat
   return [stamp,1/(length*brushSize),1/(width*brushSize),pooling]
 }

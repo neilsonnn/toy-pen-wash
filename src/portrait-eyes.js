@@ -26,6 +26,7 @@ export function drawEyes({head,skin,field,white,pen,eyes,span,depth,limits,pupil
       return node
     }
     const pivot=group('Lid'),lower=group('Rim'),iris=group('Iris')
+    iris.userData.inkFill=true
     const map=(u,v,d=0,offset=0)=>{
       const x=s*lerp(start,end,u)
       const [lo,hi]=limits(s,clamp(u,0,1))

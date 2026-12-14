@@ -2,6 +2,10 @@
 // hierarchy. Each character is tailored around a different relaxed bind
 // pose. Distances are centimetres, +Z faces forward, Y is up.
 import * as T from 'three'
+import { dinerHead } from './night-diners.js'
+import { counterPortrait } from './night-portrait.js'
+import { nightSeconds } from './character-time.js'
+import { markDelayed } from './orbit-cards.js'
 import { batchSurfaces, markStroke } from './surfaces.js'
 import { paint, ink } from './paint.js'
 
@@ -15,9 +19,8 @@ const sides=[-1,1]
 const pen=ink('#1b1c2c'), dry=ink('#454357'), sky=ink('#a0bfda'), white=ink('#fff7e4')
 const detail=(base,shadow,spec=.14)=>paint(base,{region:'detail',shadow,spec})
 const cloth=(base,shadow)=>paint(base,{region:'cloth',shadow,spec:.085})
-const gold=detail('#e2b773','#875944',.44), rubber=detail('#38323d','#191a28')
-const navy=cloth('#324371','#1f2646'), peak=cloth('#253148','#111928')
-const red=detail('#f35144','#ae2d3b'), cream=detail('#efe3cf','#9da2ba')
+const rubber=detail('#38323d','#191a28')
+const red=detail('#ff473b','#dc2636'), cream=detail('#efe3cf','#9da2ba')
 const bottle=detail('#568c75','#1d3d44',.38), blueGlass=detail('#779ab1','#364b6b',.5)
 const amber=detail('#efb359','#975837',.34), beerHead=detail('#faedd3','#c7c7bf',.34)
 const porcelain=detail('#babfce','#727e9d',.14), wood=detail('#954e37','#4c2a24')
@@ -57,7 +60,8 @@ function atelier(name){
       const p=g.attributes.position, count=p.count, indexes=new Uint16Array(count*4), values=new Float32Array(count*4)
       const pt=V()
       for(let k=0;k<count;k++){
-        const pair=typeof weights==='string'?[weights,weights,0]:weights(pt.fromBufferAttribute(p,k))
+        pt.fromBufferAttribute(p,k)
+        const pair=typeof weights==='string'?[weights,weights,0]:weights(pt)
         const [a,b=a,w=0]=pair
         indexes[k*4]=joints[a].userData.index
         indexes[k*4+1]=joints[b].userData.index
@@ -158,135 +162,12 @@ function atelier(name){
 
 function oval([y,w,d,z=0,x=0],a){return [x+w*sin(a),y,z+d*cos(a)]}
 
-// Complete volume for the head, including the bridge, nasal tip and philtrum.
-// All the drawing coordinates are sampled on the same sections.
-function portrait(r,style,center,rotation,colors){
-  const {at,ball,grid,tube,line,loft,joint}=r
-  const {skin,hair,flare}=colors
-  const cap=style==='cap',beard=style==='host',bob=style==='bob',woman=bob||style==='diner'
-  const skull=[
-    [-10.2,.46,6.1,5.3,0],[-9.6,3.15,7.77,1.2,0],[-8.3,5.3,8.05,-2.5,0],
-    [-7.4,6.2,7.62,-5,0],[-6.7,6.65,8.22,-6.44,.31],[-6,6.95,7.96,-7.42,.12],
-    [-5.3,7.11,7.93,-8.3,.24],[-4.5,7.23,7.98,-8.63,.89],[-4.18,7.31,8,-8.7,1.78],
-    [-3.61,7.46,8.16,-8.77,1.58],[-1.8,7.69,8.01,-9.03,.61],
-    [-.53,7.68,7.89,-9.18,.14],[.11,7.74,7.95,-9.26,0],[1.26,7.86,8.52,-9.23,0],
-    [4,8.1,8.4,-8.87,0],[6.2,7.22,7.65,-8.67,0],[8.1,5.18,6.17,-7,0],[9.9,2.55,2.7,-3,0],[10.21,.11,.1,-.1,0]]
-  function face(x,y) {
-    let i=1
-    while(i<skull.length-1&&skull[i][0]<y)i++
-    const [h,w,f,b,n]=interpolate(skull,i-1+sat((y-skull[i-1][0])/(skull[i][0]-skull[i-1][0])))
-    return (b+f)/2+(f-b)*.5*Math.sqrt(Math.max(0,1-Math.pow(Math.abs(x/w),2.39)))+n*Math.exp(-x*x*.98)*(woman?.65:1)
-  }
-  const surface=(x,y,p=.096)=>[x,y,face(x,y)+p]
-  const faceLine=(pts,width=.11,m=pen)=>line(pts.map(a=>surface(...a)),width,m)
-  const bind='Head'
-  at(bind,center,rotation)
-  loft(skin,skull,40,([y,w,f,b],a)=>{
-    const x=w*sin(a)
-    return [x,y,cos(a)>0?face(x,y):(f+b)*.5+(f-b)*.5*cos(a)]
-  })
-  for(const s of sides){
-    ball(skin,[7.49*s,-2.42,-.59],[1.43,2.55,1.83],Q(-.23,.13*s,.16*s))
-    line([[8.15*s,-4.1,.31],[8.74*s,-2.93,.54],[8.85*s,-1.57,-.35],[8.42*s,-.75,-1.44],[8.2*s,-2.07,-1.81]],.135)
-    line([[8.72*s,-2.93,-.7],[8.96*s,-1.83,-.5],[8.78*s,-1.97,.2]],.121)
-    if(woman) ball(gold,[7.66*s,-4.43,.23],[.37,.44,.39])
-    faceLine([[.3*s,-4.57],[.78*s,-4.56],[1.26*s,-4.79]],.11)
-    faceLine([[1.43*s,.91],[2.36*s,1.22],[4.91*s,1.64],[6.11*s,1.46]],woman?.215:.41)
-    const lid=joint('Lid'+s,bind,V(...surface(s*3.9,-1)).applyQuaternion(rotation).add(V(...center)).toArray())
-    r.joints[lid].userData.lid=true
-    at(lid,center,rotation)
-    grid(cream,10,4,(u,v)=>{
-      const x=lerp(1.45,5.99,u)*s
-      const dy=sin(u*PI)*(woman?1:.68)
-      return surface(x,-1+.39*u+dy*(v-.52)*1.54,.092)
-    })
-    ball(pen,surface(s*3.66,-.91,.123),[.61,woman?.88:.63,.24])
-    ball(white,surface(s*3.52,-.61,.374),[.15,.16,.13])
-    faceLine([[1.32*s,-1.04],[2.12*s,-.55],[3.88*s,woman?-.08:-.27],[5.65*s,-.47],[6.11*s,-.2]],woman?.24:.17)
-    faceLine([[2.31*s,-1.59],[3.65*s,-1.65],[4.81*s,-1.44]],.118)
-    at(bind,center,rotation)
-    if(woman){
-      faceLine([[2.21*s,-2.29],[2.62*s,-2.58],[2.96*s,-2.79]],.056,ink('#924f52'))
-      faceLine([[3.23*s,-2.22],[3.49*s,-2.48],[3.76*s,-2.71]],.06,ink('#924f52'))
-      faceLine([[5.16*s,-.13],[5.68*s,.06],[5.91*s,.41]],.092)
-    }
-    if(beard){
-      faceLine([[2.58*s,-1.91],[3.72*s,-2.15],[5.51*s,-1.93]],.119)
-      faceLine([[3.76*s,-2.37],[4.31*s,-2.49],[4.94*s,-2.36]],.091)
-      faceLine([[5.68*s,-.81],[6.25*s,-.93],[6.53*s,-1.32]],.113)
-    }
-    if(beard)faceLine([[1.89*s,-4.19],[2.3*s,-4.81],[3.1*s,-6.25]],.158)
-  }
-  faceLine([[0,-2.17],[.03,-3.15],[.18,-4.04],[.84,-4.38]],.093)
-  faceLine([[-2.79,-6.15],[-.43,-6],[1.59,-5.92],[2.89,-6.1]],.141)
-  if(woman)faceLine([[-1.95,-6.42],[-.37,-6.45],[1.64,-6.29]],.184,ink('#994e52'))
-  faceLine([[-1.62,-6.96],[-.51,-7.06],[.86,-6.89]],.08)
-  if(beard){
-    ball(hair,[0,-8.95,5.43],[4.6,2.31,3],Q(-.13))
-    for(const s of sides){
-      tube(hair,[[s*7.12,-.12,.9,.46],[s*7,-4.3,1.73,1.12],[s*6.05,-6.9,2.53,1.67],[s*4.68,-8.86,4,2.11],[s*1.55,-9.71,5,1.73]],1,10)
-      tube(hair,[[s*.03,-5.34,8.21,.51],[s*1.69,-5.54,8,.74],[s*3.58,-5.97,7.23,.58],[s*4.3,-7.38,6.68,.16]],.71,9)
-      for(let i=0;i<4;i++)line([[s*(1+i*1.06),-8.42,8-.21*i],[s*(1.12+i),-8.99,8.4-.27*i],[s*(1.5+i),-9.62,8.22-.29*i]],.14)
-    }
-  }
-
-  // Scalloped nape and forehead vary separately, with a crown seam under the cap.
-  const lower=a=>(beard?-5.63:-6.41)+Math.max(0,cos(a))*(beard?10.54:9.83)+.58*sin(9*a)+.34*cos(14*a)
-  grid(hair,42,13,(u,v)=>{
-    const a=u*tau,angle=lerp(Math.asin(lower(a)/11.92),PI/2,v)
-    const ripple=.41*sin(11*a+v*2)*sin((v+.17)*PI)
-    return [(8.86+ripple)*cos(angle)*sin(a),11.92*sin(angle),-.26+(10+ripple)*cos(angle)*cos(a)]
-  },true)
-  if(!cap)for(let i=0;i<23;i++){
-    const a=i/23*tau
-    const point=(b,y,r)=>[sin(b)*(8.41+.44*cos(12*a))*r,y,cos(b)*9.31*r-.56]
-    const end=beard?Math.min(4.53,lower(a)+1.1-1.04*sin(i*7)):lower(a)-(woman?3.6:1.53)-1.62*sin(i*7)
-    const strand=[ [...point(a-.25,8.2,.69),.94],[...point(a-.11,6.01,.86),1.63],[...point(a,beard?5.53:3.57,1),1.26],[...point(a+.1,end,beard?.984:1.13),.05] ]
-    tube(hair,strand,.82,8)
-    if(i%3===2)line([point(a-.32,8.18,.87),point(a-.21,6.11,1.071),point(a-.022,2.28,1.145)],.21,flare)
-  }
-  if(bob){
-    ball(hair,[.3,8.58,-6.68],[5.87,4.71,6.24],Q(-.29,.06,.19))
-    tube(ink('#222338'),[[2.3,10.81,-6.38,.61],[6.33,9.75,-6.72,.42],[6.1,4.62,-8.13,.29],[5.28,1.47,-9.18,.02]])
-    line([[3.24,12.72,-7.69],[5.32,11.82,-7.4],[6.04,10.45,-8.9]],.25,sky)
-  }
-  if(cap)baseball(r)
-}
-
-function baseball({ball,grid,line,tube}){
-  const crown=(a,t,r=1)=>{
-    const b=t*PI/2
-    const notch=Math.max(0,1-Math.abs(a-PI)/.479)
-    const f=1+.026*sin(6*a)*sin(b*3)+.018*sin(9*a+2*b)
-    return [10.58*r*f*sin(a)*cos(b),1.01+11.60*sin(b)+3.06*Math.sqrt(notch)*(1-t)**6+1.15*cos(a),-1.14+11.64*r*f*cos(a)*cos(b)]
-  }
-  grid(navy,64,14,(u,t)=>crown(tau*u,t),true)
-  ball(navy,[0,12.79,-1.18],[1.09,.76,1.04])
-  for(let i=0;i<6;i++){
-    const a=PI*(i+.5)/3
-    line([.01,.21,.47,.68,.81,.94].map(t=>crown(a,t,1.014)),.17)
-    ball(peak,crown(a+.28,.49,1.01),[.34,.39,.32])
-  }
-  line(Array.from({length:43},(_,i)=>crown(tau*i/42,0,1.007)),.197)
-  // Opening, strap, brass closure and stitching.
-  tube(peak,[[-5.73,.09,-11.4,.68],[-2.98,.07,-12.53,.85],[.2,-.12,-12.77,.81],[4.73,.03,-11.63,.61]],.5,8)
-  for(let i=-3;i<=2;i++)ball(ink('#704637'),[i*1.22,.16,-13.56+i*i*.067],[.21,.23,.25])
-  ball(gold,[4.04,.02,-12.18],[.47,.72,.36])
-  const visor=(x,t,p=0)=>[x*11.58,2.18-2.08*x*x+1.72*t-.43*t*t+p,lerp(6.5-5*x*x,1.78+17.44*Math.sqrt(Math.max(0,1-x*x)),t)]
-  for(const [h,m] of [[-.44,peak],[.01,navy]]){
-    grid(m,32,6,(u,v)=>visor(u*2-1,v,h))
-  }
-  grid(peak,32,1,(u,v)=>visor(u*2-1,1,-.44+.45*v))
-  line(Array.from({length:18},(_,i)=>visor(i/8.5-1,.927,.07)),.084,sky)
-  line(Array.from({length:18},(_,i)=>visor(i/8.5-1,1,.01)),.18)
-}
-
 const tailoring={
-  cap:{shirt:['#9dacc6','#63769c'],leg:['#607493','#3e526f'],skin:['#75656b','#3c3c53'],hair:'#242336',lean:11,shoulder:49,heft:1.05,head:67,yaw:-.71},
-  bob:{shirt:['#354862','#1f283d'],leg:['#748eaa','#4e6380'],skin:['#d5a281','#895f5d'],hair:'#232236',lean:28,shoulder:39,heft:.87,head:54,yaw:-.22},
-  host:{shirt:['#e0d2c0','#9598ad'],leg:['#494559','#2e2d3f'],skin:['#7e7880','#414563'],hair:'#313143',lean:17,shoulder:45,heft:1,head:60,yaw:.22},
-  diner:{shirt:['#b9adb2','#847685'],leg:['#8a889a','#645871'],skin:['#c5876f','#715656'],hair:'#433041',lean:12,shoulder:43,heft:.83,head:59,yaw:.55},
-  walker:{shirt:['#706175','#49445a'],leg:['#6c6b81','#44445a'],skin:['#bb7964','#774747'],hair:'#422d37',lean:3,shoulder:53,heft:.97,head:69,yaw:-.19},
+  cap:{shirt:['#a4b8d0','#99abbf'],leg:['#637996','#526580'],skin:['#636074','#4c4a60'],hair:'#292839',lean:18.4,shoulder:54.9,heft:1.05,head:66,headOffset:[-5.67,8.83],yaw:-.67,scale:1},
+  bob:{shirt:['#2a3951','#202d43'],leg:['#64768c','#4e607c'],skin:['#966e67','#62565d'],hair:'#252432',lean:14.6,shoulder:40,heft:.91,head:52.4,headOffset:[-2.9,6.8],yaw:-.344,scale:.84},
+  host:{shirt:['#e5c8b1','#989bb0'],leg:['#494559','#2e2d3f'],skin:['#6a6772','#41465d'],hair:'#37394d',lean:16,shoulder:41,heft:.99,head:57,headOffset:[-3,5.6],yaw:.27,scale:.965},
+  diner:{shirt:['#8f9aae','#767488'],leg:['#949bb3','#67738a'],skin:['#db916e','#8c5d54'],hair:'#292637',lean:8.6,shoulder:41.6,heft:.75,head:56.4,headOffset:[1.5,6.27],yaw:1.465,scale:.61},
+  walker:{shirt:['#655c76','#494558'],leg:['#6c6b81','#40455b'],skin:['#bd8267','#805046'],hair:'#4e3838',lean:3,shoulder:49,heft:.97,head:69,headOffset:[0,4.1],yaw:-.05,scale:.55},
 }
 
 function wardrobe(style){
@@ -321,7 +202,7 @@ function jacket(r,c,style){
   joint('Spine','Pelvis',[0,y*.29,z*.24])
   joint('Chest','Spine',[0,y*.73,z*.74])
   joint('Neck','Chest',[0,y+3,z+1])
-  const head=[0,c.head,z+(style==='bob'?8:3)]
+  const head=[c.headOffset[0],c.head,z+c.headOffset[1]]
   joint('Head','Neck',head)
   const spine=p=>p.y<y*.49?['Pelvis','Spine',smooth((p.y+4)/(y*.5))]:['Spine','Chest',smooth((p.y/y-.49)*3.7)]
   const steps=[
@@ -335,7 +216,28 @@ function jacket(r,c,style){
     const v=height/y
     const freq=.41*cos(a*9.2+v*2)+.27*sin(6*a+v*6)+.18*sin(16*a-v*4)
     const drop=style==='cap'?Math.max(0,height-y-.89)*.67*sat(cos(a)+.14):0
-    return [(w*h+freq+offset)*sin(a),height-drop+.39*sin(6*a+v*3)+.24*sin(3*a+v*7),l*z+(d*h+freq+offset)*cos(a)]
+    const seat=style==='cap'?1-smooth((v-.05)/.63):0
+    const cap=style==='cap',shoulder=cap?smooth((v-.49)/.49):0
+    const pull=cap?Math.exp(-((v-.277)**2)/.0037):0
+    const pinch=cap?Math.exp(-((v-.405)**2)/.0187):0
+    if(style==='bob'){
+      // Ease the jacket over the seat rather than pulling a narrow tube
+      // down the back. The two darts draw the waist in, then release it
+      // across the raised knee. The side seam lifts toward the lap.
+      const lap=smooth(.56-.68*sin(a))
+      const spread=1-smooth((height-13)/15)
+      const waist=Math.exp(-((height-17)**2)/13)
+      const hem=smooth((8-height)/11)
+      const hip=sin(a)*(w*h+freq+offset+4.02*spread+2.24*lap*spread)
+      const drop=height+hem*(6.57*lap+.91*cos(a)+2.39)+.31*sin(5*a+v*6)
+      // Compensate for the lean of the upper spine at the hem.
+      const pull=smooth((drop+4)/20)*spread
+      return [hip-9.4*pull,drop,
+        l*z+4.42*spread-2.35*pull+(d*h+freq+offset+1.46*spread+1.01*lap*spread-2.24*waist)*cos(a)]
+    }
+    return [(w*h+freq+offset+2.91*seat-3.1*shoulder+2.52*pull-1.98*pinch)*sin(a),
+      height-drop+.39*sin(6*a+v*3)+.24*sin(3*a+v*7)-10.28*shoulder*sat(.92*sin(a))**2,
+      l*z+(d*h+freq+offset+3.97*seat+2.12*pull-.79*pinch)*cos(a)]
   }
   const cut=(a,t,p=.17)=>form(interpolate(steps,t),a,p)
   at(spine)
@@ -348,7 +250,7 @@ function jacket(r,c,style){
     draw([[1.7,11.84],[1.99,11.96],[2.34,12.02],[2.53,12.26],[2.92,12.45],[3.37,12.38],[3.68,12.44],[4.06,12.01],[4.28,11.87],[4.54,11.59]],.185)
     draw([[2.51,12.26],[2.45,11.91],[2.43,11.59],[2.34,11.07],[2.32,10.47],[2.25,9.81]],.147)
     draw([[2.43,11.69],[2.36,11.41],[2.3,11.08]],.094,dry)
-    draw([[3.47,12.38],[3.44,12.13],[3.5,11.91],[3.49,11.58],[3.57,11.08],[3.6,10.56]],.17)
+    draw([[3.58,12.38],[3.57,12.13],[3.61,11.91],[3.62,11.58],[3.7,11.08],[3.68,10.56]],.147)
     draw([[3.58,12.34],[3.57,12.01],[3.62,11.81],[3.69,11.93]],.133)
     draw([[4.33,11.88],[4.13,11.62],[4.05,11.16],[4.07,10.77],[3.97,10.1],[3.84,9.27],[3.88,8.84]],.18)
     draw([[4.41,9.63],[4.19,9.04],[4.15,8.64],[4.02,8.06],[3.98,7.34],[3.87,7.18]],.159)
@@ -358,6 +260,24 @@ function jacket(r,c,style){
     draw([[4.05,6.11],[4.23,5.8],[4.22,5.44]],.119)
     draw([[2.01,6.16],[2.16,5.69],[2.12,5.04],[2.21,4.63]],.13)
     draw([[2.49,1.43],[2.78,1.32],[3.31,1.51],[3.62,1.69],[3.92,2.03]],.123)
+    // Uneven pull at the left shoulder, another pair of darts let into the seat.
+    draw([[2.61,12.1],[2.66,11.68],[2.64,11.43],[2.51,10.76],[2.4,10.16]],.143)
+    draw([[2.66,11.75],[2.79,11.27],[2.71,10.91],[2.67,10.29]],.128)
+    draw([[3.69,11.35],[3.76,11.16],[3.78,10.62]],.105)
+    draw([[2.21,5.67],[2.28,5.28],[2.34,4.39],[2.28,3.5],[2.33,2.12],[2.28,1.8]],.154)
+    draw([[2.23,4.61],[2.35,4.23],[2.39,3.81],[2.41,3.43]],.109)
+    draw([[3.88,6.24],[3.92,5.71],[3.99,5.22],[4.01,4.67],[4.08,4.16]],.111)
+    draw([[4.06,8.08],[3.92,7.62],[3.84,7.33],[3.95,7.18],[3.99,7.03],[3.72,7.13]],.161)
+  }else if(style==='bob'){
+    // Few long shadows in the indigo, interrupted where the sleeve
+    // folds back on itself over the edge of the bar.
+    const draw=garmentPen(line,(a,t)=>cut(a,t,.23))
+    draw([[1.81,11.11],[2.94,12.05],[3.66,12.08],[4.37,11.66],[4.58,11.4]],.211)
+    draw([[4.91,11.36],[4.69,10.39],[4.59,9.76],[4.51,9.53],[4.52,8.38]],.197)
+    draw([[4.08,7.56],[4.17,7.96],[4.44,8.31],[4.76,8.26],[4.91,8.43]],.179)
+    draw([[4.16,8.88],[4.41,8.67],[4.71,8.73],[4.96,8.53]],.134)
+    draw([[4.04,3.43],[4.33,4.16],[4.54,4.77],[4.71,5.1]],.131)
+    draw([[3.67,.59],[4.08,.38],[4.64,.39],[4.97,.34],[5.34,.35]],.177)
   }else{
     // Double yoke, long wandering folds, tuck and drag at the shirt tail.
     seam([[1.73,11.1],[1.97,11.38],[2.45,11.7],[2.9,11.52],[3.17,11.66],[3.7,11.39],[4.16,11.26],[4.45,10.9]],.19)
@@ -394,13 +314,27 @@ function jacket(r,c,style){
   }
 
   at(p=>['Chest','Neck',smooth((p.y-y)/8)])
-  const top=head[1]-3
-  tube(skin,[[0,y-2,z-.52,4.77*h],[0,y+3,z+.34,5.11*h],[0,top-4,head[2]-1.06,5.24*h],[0,top+1.26,head[2],4.77*h]],5,20)
+  // Use horizontal sections from the opening of the collar to the skull
+  // base. The nape runs longer than the throat under a raised chin.
+  const neck=(style==='bob'?.87:style==='host'?1.06:1)*h
+  grid(skin,38,16,(u,t)=>{
+    const a=u*tau,lift=smooth(t),w=(4.57+.79*cos(t*tau))*neck
+    const front=cos(a),side=sin(a),sinew=.26*Math.exp(-(((Math.abs(side)-.61-.19*t)/.1)**2))
+    const x=lerp(0,head[0],lift)*.81+(w+sinew)*side
+    const height=lerp(y-2,head[1]-.95,t)-smooth(t)*1.03*front
+    const depth=lerp(z,head[2]-1.55,lift)+(w+.38+.24*t)*front
+    return [x,height,depth]
+  },true)
   at('Chest')
-  const collar=style==='cap'||style==='walker'||style==='host'
+  const collar=style==='cap'||style==='walker'||style==='host'||style==='bob'
   if(collar){
-    const collarPoint=(a,t)=>[(6.38+(1-t)*2.84)*h*sin(a),y+lerp(.64,5.3,t)-2.01*cos(a)+.27*sin(5*a),z+1+(6.49+(1-t)*2.76)*h*cos(a)]
-    grid(shirt,42,5,(u,t)=>collarPoint(.135+u*(tau-.27),t))
+    const collarPoint=(a,t)=>{
+      const yoke=.3+.7*t
+      return [(6.38+(1-t)*2.84)*h*sin(a)+head[0]*.42*yoke,
+        y+lerp(.64,5.3,t)-2.01*cos(a)+.27*sin(5*a),
+        z+1+(6.49+(1-t)*2.76)*h*cos(a)+(head[2]-z-3)*yoke*.41]
+    }
+    grid(style==='bob'?cloth('#8698ac','#5b769c'):shirt,42,5,(u,t)=>collarPoint(.135+u*(tau-.27),t))
     if(style==='cap'){
       const fold=garmentPen(line,(a,t)=>{
         const [x,y,z]=collarPoint(a,t)
@@ -430,15 +364,30 @@ function jacket(r,c,style){
       }else line([lapel(1,0),lapel(.38,0),lapel(.05,0),lapel(0,.5),lapel(0,1)],.195)
     }
   }
-  const rot=Q(style==='cap'?-.139:style==='bob'?.09:-.032,c.yaw,style==='cap'?.102:.04)
+  const rot=Q(style==='cap'?-.191:style==='bob'?-.046:.025,c.yaw,style==='cap'?.134:.04)
+  r.joints.Head.userData.forward=V(0,0,1).applyQuaternion(rot)
+  const portrait=style==='diner'||style==='walker'?dinerHead:counterPortrait
   portrait(r,style,head,rot,c)
+  r.lip=V(0,-6.07,8.32).applyQuaternion(rot)
 }
 
 function leg(r,c,s,style){
   const {at,ball,tube,line,joint}=r
   const seated=style!=='walker', back=style==='diner'
   const pelvis=[s*8,0,1.2],knee=seated?[s*12.6,-7.3,39.8]:[s*10.3,-41,s*4]
-  const ankle=seated?[s*11.36,back?-69.28:style==='host'?-42.31:-45.21,back?28:style==='host'?19:13.2]:[s*11.25,-84,-s*8.3]
+  const ankle=seated?[s*11.36,back?-67.52:style==='host'?-42.31:-45.21,back?28:style==='host'?19:13.2]:[s*11.25,-84,-s*8.3]
+  if(style==='bob'){
+    knee[0]=s*13-2
+    knee[2]=s<0?34:42
+    ankle[0]=s*13+2
+  }
+  if(style==='cap'&&s<0){
+    knee[0]=-32.46
+    knee[1]=-12.95
+    knee[2]=39.6
+    ankle[0]=-31.5
+    ankle[2]=27
+  }
   joint('Thigh'+s,'Pelvis',pelvis)
   joint('Knee'+s,'Thigh'+s,knee)
   joint('Foot'+s,'Knee'+s,ankle)
@@ -454,8 +403,38 @@ function leg(r,c,s,style){
     [s*11.4,ankle[1]+8.17,ankle[2]+(seated?4.3:1.11),6.23],
     [ankle[0],ankle[1]+3.14,ankle[2]+1.62,6.77],
     [...ankle,6.52],[ankle[0],ankle[1]-.46,ankle[2],3.37]]
-  const slim=style==='bob'||style==='diner'?.78:.865
+  if(back){
+    pts[4][1]-=2
+    pts[6][2]=40
+    pts[7][2]=35
+  }
+  const slim=style==='bob'?.94:style==='diner'?.78:style==='cap'?1.01:.865
+  if(style==='cap'&&s<0){
+    pts[3][0]=-15
+    pts[4][0]=-26
+    pts[4][1]=-8.19
+    pts[6][0]=-32
+    pts[7][0]=-32
+    pts[8][0]=-31
+  }
+  if(style==='bob'&&s<0){
+    pts[3][0]=-9.8;pts[3][2]=14
+    pts[4][0]=-14.1;pts[4][2]=28
+    pts[6][0]=-15;pts[6][2]=33.92
+    pts[7][0]=-12.5
+    pts[8][0]=-11
+    for(let i=2;i<=5;i++)pts[i][1]+=i===2?1:4.6
+  }
   const legSurface=tube(c.leg,pts.map(([x,y,z,d],i)=>[x,y,z,d*(i<3?.928:slim)]),8,18,3)
+  if(back){
+    // Broad fabric over the raised knee and a broken hem down to the ankle.
+    const flare=c.shirt
+    at(thigh)
+    tube(flare,[[s*6.4,8,-7,7.22],[s*7.14,1.75,2,11.69],[s*8.3,.54,16,11.75],[s*9.1,-2.15,29,11.56],[s*10.86,-8.3,37,10.15],[s*11.6,-18,38,9.66],[s*11.1,-24,36,9.14]],8,15)
+    at(shin)
+    tube(flare,[[s*10.11,-15,37,7.51],[s*11.5,-26,36,9.89],[s*10.87,-42,32,9.01],[s*10,-58,27,8.96],[s*10.4,-59,27,4.6]],7,15)
+  }
+  at(p=>[thigh,shin,smooth((knee[1]-p.y+(seated?1.3:6.8))/12)])
   const hem=legSurface(s,5.14)
   line([hem(2.52,.21),hem(3.11,.33),hem(3.81,.19),hem(4.87,.32),hem(5.43,.17)],.18)
   line([hem(5.23,1.06),hem(5.62,.61),hem(5.7,.18)],.13)
@@ -493,6 +472,9 @@ function drink(r,type,scale=1){
     }
   }
   if(type==='stein'){
+    // A thick pressed foot, dark liquid meniscus and two broken caustics.
+    const gold=paint('#ffc661',{region:'light',glaze:true})
+    const glassEdge=ink('#67514a')
     loft(amber,[[0,0,0],[.04,4.32,4.32],[5,4.17,4.17],[13,4.13,4.13],[13,.01,.01]].map(S))
     loft(beerHead,[[12.44,4.14,4.14],[17.98,4.15,4.15],[18.32,3.85,3.85],[18.22,.01,.01]].map(S))
     for(let i=0;i<7;i++){
@@ -501,6 +483,16 @@ function drink(r,type,scale=1){
     }
     ring(blueGlass,.64,.54,4.57)
     ring(cream,17.88,.24,4.28)
+    ring(detail('#825032','#563643'),12.49,.24,4.22)
+    lip(12.37,4.35,.137)
+    for(const a of [-.19,.87,2.12,3.42]){
+      line([[a,1.12],[a+.03,2.6],[a-.04,5],[a+.025,10.6],[a,12.5]].map(([angle,y])=>
+        S([4.42*sin(angle),y,4.42*cos(angle)])),.105*scale,glassEdge)
+      grid(gold,2,10,(u,v)=>{
+        const angle=a+(.14+.6*u)*sin(.4+v*2.7)+.064*v
+        return S([4.275*sin(angle),1.29+10.89*v,4.275*cos(angle)])
+      })
+    }
     lip(18.1,4.3,.132)
     lip(.21,4.58,.14)
     lip(1.08,4.57,.085)
@@ -508,6 +500,10 @@ function drink(r,type,scale=1){
     for(const a of [-.93,.76,2.42,3.87]){
       shine(a,[[1.04,4.39],[3.42,4.41],[11.19,4.25],[16.71,4.24]],.57*scale)
       shine(a+.1,[[2.87,4.41],[4.76,4.32],[7.18,4.34]],.26*scale)
+    }
+    for(const a of [-2.6,-.44,.92,2.11]){
+      shine(a,[[13.71,4.19],[16.81,4.22],[17.63,4.26]],.5*scale)
+      shine(a+.047,[[14.33,4.19],[16.88,4.21]],.71*scale)
     }
     for(let i=0;i<9;i++)ball(cream,S([sin(i*2.1)*4.21,3.1+sin(i*4)*2+i*.77,cos(i*2.1)*4.21]),S([.113,.19,.108]))
     return
@@ -519,42 +515,74 @@ function drink(r,type,scale=1){
     ring(cream,8.75,3.66,4.02)
     lip(26.63,1.74,.11)
     lip(.77,3.96,.106)
-    for(const a of [-.06,3.14]){
-      grid(blueGlass,10,1,(u,v)=>S([sin(a+u*1.86-.93)*4.08,6.29+v*4.95,cos(a+u*1.86-.93)*4.08]))
-      for(const j of [-1,0,1])line([-.6,-.27,.04,.31,.6].map((k,i)=>S([sin(a+k)*4.12,8.6+j*1.16+sin(i*4+j)*.38,cos(a+k)*4.12])),.22,white)
+    const sash=detail('#91b5bf','#627884')
+    for(const a of [0,PI]){
+      const wrap=(u,v,r=4.18)=>S([sin(a+u)*r,v,cos(a+u)*r])
+      grid(sash,18,5,(u,v)=>wrap((u-.5)*1.83,5.17+7.32*v+.26*sin(u*3.14),4.09))
+      const brush=(path,width=.148)=>line(path.map(([u,y])=>wrap(u,y)),width*scale,pen)
+      brush([[-.84,11.86],[-.89,8.53],[-.82,5.26],[0,5.31],[.86,5.22],[.91,9.68],[.89,12.39],[.26,12.81],[-.49,12.52],[-.83,12.18]])
+      brush([[-.68,9.81],[-.22,10.61],[.19,10.73],[.62,9.94]])
+      brush([[-.66,8.56],[-.35,9.33],[.015,9.16],[.28,8.36],[.59,8.43]],.22)
+      brush([[-.49,7.61],[-.32,8.01],[.25,8.17],[.38,7.27],[-.31,7.06],[-.39,7.84]],.21)
+      brush([[-.64,6.47],[-.08,6.21],[.57,6.54]])
     }
-    for(const a of [-.99,1.94,3.87]){
-      shine(a,[[13,4.12],[15.48,3.88],[17.04,3.38],[18.62,2.1],[19.98,1.82]])
-      shine(a,[[20.16,1.81],[22.1,1.86],[25.44,1.66]],.22)
+    ring(detail('#143a3d','#1f2a3c'),24.56,.31,1.72)
+    lip(18.8,1.98,.118)
+    lip(24.22,1.8,.107)
+    line([S([-1.54,1.24,3.75]),S([-1.78,3.14,3.62]),S([-1.76,5.2,3.71])],.121*scale,pen)
+    for(const a of [-.99,-.44,1.94,3.87]){
+      shine(a,[[13,4.12],[15.48,4],[17.04,3.48],[18.62,2.1],[19.98,1.82]],.263*scale)
+      shine(a,[[20.16,1.81],[22.1,1.86],[25.44,1.66]],.225*scale)
       shine(a,[[.82,3.96],[2.61,4.06],[5,4.08]],.19)
     }
     return
   }
   const outer=type==='red'?red:blueGlass
   loft(outer,[[0,.04,.04],[.02,2.93,2.93],[.47,3.16,3.16],[9.12,3.53,3.53],[10.31,3.62,3.62],[10.41,3.3,3.3],[8,3.18,3.18],[7.9,.04,.04]].map(S))
-  ring(cream,10.21,.21,3.7)
-  ring(cream,.3,.27,3.27)
+  ring(cream,10.21,.32,3.7)
+  ring(cream,.3,.41,3.27)
   lip(10.42,3.71,.118)
   lip(.24,3.29,.092)
   ring(type==='red'?cream:sky,8.94,.13,3.56)
   ball(type==='red'?wood:pen,S([0,8.87,0]),S([3.37,.07,3.37]))
+  if(type==='red'){
+    shine(-1.84,[[.58,3.25],[.91,3.21],[2.39,3.32],[3.28,3.31]],.27*scale)
+    shine(-2.82,[[3.47,3.47],[5.27,3.38],[9.47,3.74]],.22*scale)
+  }
   shine(.78,[[1.16,3.37],[4.26,3.49],[7.81,3.52],[9.57,3.66]],.32)
   shine(2.4,[[2.87,3.34],[6.11,3.53],[9.41,3.71]],.22)
 }
 
-function grip(r,c,s,wrist,style){
+function grip(r,c,s,wrist,elbow,style){
   const {at,joint,tube,ball,line,loft}=r
   const hand='Wrist'+s
   const {skin}=c
-  const held=style==='cap'?'red':'blue'
-  const twist=Q(style==='cap'?-.37:style==='host'?.058:-.18,0,s*(style==='host'?.75:.38))
+  const held=style==='host'?'blue':'red'
+  const twist=style==='cap'?Q(-.853,-.526,-.082):style==='host'?Q(.071,-1.827,-2.401):Q(-.18,-.06,-.42)
+  // Turn the far rim away from the bridge of the nose as the wrist rolls in.
+  r.turnIn=style==='cap'?.357:.067
+  const size=style==='bob'?.91:1
+  r.rim=V(-s*5.24,1.21+10.42*size,2.33).applyQuaternion(twist)
+  r.cupAxis=V(0,1,0).applyQuaternion(twist)
+  r.radius=3.64*size
   const toJoint=point=>V(...point).applyQuaternion(twist).add(V(...wrist)).toArray()
   at(hand,wrist,twist)
   ball(skin,[s*.08,3.38,1.1],[2.49,5.34,3.78],Q(.24,0,-s*.06))
+  if(style==='cap'){
+    // The raised metacarpals break the broad plane on the back of his hand.
+    for(let j=0;j<4;j++){
+      const y=7.21-j*1.63
+      tube(skin,[[s*.36,y-1.36,.36,1.06],[s*.87,y-.67,1.27,1.19],[s*.99,y-.18,2.31,1.11],[s*.61,y+.1,2.99,.87],[s*.03,y+.1,3.53,.13]],1,10)
+      line([[s*1.31,y-.67,-1.43],[s*1.87,y-.49,-.61],[s*2.29,y-.59,.18]],.117)
+    }
+  }
   at(hand,toJoint([-s*5.24,1.21,2.33]),twist)
-  drink(r,held)
+  const vessel=style==='host'?{
+    ...r,loft(m,...args){loft(m===blueGlass?detail('#446795','#273559',.26):m,...args)}
+  }:r
+  drink(vessel,held,size)
   for(let i=0;i<5;i++){
-    const y=7.27-i*1.68
+    const y=(style==='cap'?7.61:7.27)-i*1.68
     const rows=i===4?
       [[-.68*s,4.91,-.44,1.28],[-2.18*s,6.34,-1.32,1.13],[-4.67*s,7.86,-1.78,1.02],[-6.07*s,7.71,-1.61,.79],[-6.45*s,7.46,-1.56,.14]]:
       [[.85*s,y-.49,2.02,1.04],[-1.08*s,y,3.68,.94],[-2.54*s,y+.72,5.82,.83],[-5.32*s,y+.93,6.63,.71],[-(7.13-.28*i)*s,y+.67,6.28,.61],[-(7.32-.28*i)*s,y+.51,6.11,.06]]
@@ -562,57 +590,88 @@ function grip(r,c,s,wrist,style){
     // the finger pad keeps the silhouette connected throughout the sip.
     for(const row of rows.slice(1)){
       const dx=row[0]+s*5.24, dz=row[2]-2.33
-      const radius=3.16+sat((row[1]-1.21)/10)*.44
+      const radius=3.16*size+sat((row[1]-1.21)/10)*.44*size
       const ratio=(radius+.78*row[3])/Math.hypot(dx,dz)
       row[0]=-s*5.24+dx*ratio
       row[2]=2.33+dz*ratio
+    }
+    if(style==='cap'&&i===0){
+      // An index finger lifts from the tumbler before the next sip.
+      rows.splice(1,5,[-1.72,8.47,2.64,1.08],[-2.48,9.62,3.11,1.05],[-2.69,11.57,3.4,.92],[-2.17,12.47,3.54,.79],[-1.52,12.97,3.69,.11])
     }
     const digit=joint('Digit'+s+'_'+i,hand,toJoint(rows[0]))
     const tip=joint('Tip'+s+'_'+i,digit,toJoint(rows[2]))
     const start=V(...toJoint(rows[1]))
     at(p=>[digit,tip,smooth((p.distanceTo(start)-1.2)/1.74)],wrist,twist)
     tube(skin,rows,.69,7,3)
-    if(i<4){
+    if(i===0&&style==='cap'){
+      line([[-2.71,9.87,2.22],[-1.96,9.58,2.14],[-1.48,9.67,2.8]],.091,dry)
+    }else if(i<4){
       const x=-(6.12-.28*i)*s
-      const depth=6.61-i*.071
+      const depth=6.61-i*.071-(1-size)*3.46
       line([[x-.61*s,y+1.26,depth],[x+.11*s,y+1.41,depth+.11],[x+.39*s,y+.92,depth+.22],[x+.14*s,y+.43,depth+.09],[x-.51*s,y+.34,depth-.04]],.056,dry)
       line([[-3.98*s,y+.46,depth+.05],[-4.14*s,y+.91,depth+.23],[-4.07*s,y+1.28,depth+.21]],.075,dry)
+      line([[-2.38*s,y+.09,5.86],[-2.58*s,y+.79,6.23],[-3.22*s,y+1.26,6.44]],.1)
     }
-    if(i<4)line([[-2.38*s,y+.09,5.86],[-2.58*s,y+.79,6.23],[-3.22*s,y+1.26,6.44]],.1)
   }
   at(hand,wrist,twist)
   line([[2.35*s,5.2,1.23],[2.52*s,4.02,2.46],[2.09*s,2.21,2.86]],.11)
   if(style==='cap'||style==='host'){
-    loft(wood,[[-3.48,2.71,3.04],[-3.24,3.1,3.56],[-.37,3.08,3.61],[-.19,2.71,3.16]])
-    for(let i=0;i<11;i++){
-      const a=tau*i/11
-      ball(i%2?gold:wood,[3.09*sin(a),-1.71,3.51*cos(a)],[.39,1.29,.48],Q(0,a,.05))
+    // Keep the bracelet on the forearm when the tumbler tilts.
+    const q=Q().setFromUnitVectors(V(0,1,0),V(...wrist).sub(V(...elbow)).normalize())
+    const bead=detail('#745247','#493848',.27), trim=detail('#b4875f','#725345',.26)
+    const host=style==='host'
+    // Match the skinning of the underlying forearm at the band centre.
+    const bandWeight=smooth((1-2/V(...wrist).distanceTo(V(...elbow))-.58)/.42)
+    at(()=>['Elbow'+s,'Wrist'+s,bandWeight],wrist,q)
+    const radius=host?3.49:3.84,thick=host?1.59:2.73
+    loft(bead,[[-2-thick*.5,2.63,2.63],[-2-thick*.5,radius,radius],[-2+thick*.5,radius,radius],[-2+thick*.5,2.57,2.57]])
+    for(let i=0;i<17;i++){
+      const a=tau*i/17
+      ball(i%3?bead:trim,[radius*sin(a),-2,radius*cos(a)],[.57,thick*.54,.43],Q(0,a,.073*sin(4*a)))
+      line([-.93,.07,.97].map(k=>[(radius+.23)*sin(a+.171),-2+thick*.5*k,(radius+.23)*cos(a+.171)]),.126)
     }
-    ball(gold,[0,-1.93,-3.31],[2.28,2.19,.73])
-    ball(pen,[0,-1.82,-3.8],[1.92,1.81,.54])
-    line([[1.41,-1.28,-4.09],[0,-1.86,-4.43],[.21,-3.1,-4.22]],.16,white)
+    for(const y of [-2-thick*.5,-2+thick*.5])line(Array.from({length:24},(_,i)=>{
+      const a=tau*i/23
+      return [radius*sin(a),y,radius*cos(a)]
+    }),.16)
+    if(!host){
+      ball(trim,[0,-1.93,-3.51],[1.86,1.94,.68])
+      ball(pen,[0,-1.82,-3.91],[1.51,1.63,.51])
+      line([[1.12,-1.28,-4.12],[0,-1.86,-4.42],[.21,-2.87,-4.21]],.13,white)
+    }
   }
 }
 
-function looseHand(r,c,s,wrist,rot){
+function looseHand(r,c,s,wrist,rot,style){
   const {at,joint,tube,ball,line}=r
   const hand='Wrist'+s
   const {skin}=c
+  const hanging=style==='bob'
+  const scale=hanging?.71:1
   const local=p=>V(...p).applyQuaternion(rot).add(V(...wrist)).toArray()
   at(hand,wrist,rot)
-  ball(skin,[0,.03,3.21],[3.76,1.86,5.16])
+  ball(skin,[0,.03,3.21*scale],[3.76*scale,1.86*scale,5.16*scale])
   for(let i=0;i<5;i++){
     const x=(2.63-1.72*i)*s
     const tipZ=[13.6,14.11,13.47,12.67,10.31][i]
     const rows=i===4?
       [[-2.06*s,.06,2.01,1.3],[-4.01*s,-.25,3.42,1.24],[-5.27*s,-.61,5.31,1.1],[-5.62*s,-1.1,7.17,.79],[-5.59*s,-1.11,7.64,.12]]:
       [[x*.91,.19,5.56,1.14],[x,.37,7.61,1.023],[x*1.08,.21,9.52,.89],[x*1.16,-.41,tipZ-1.64,.77],[x*1.21,-1,tipZ-.51,.66],[x*1.23,-1.24,tipZ,.12]]
+    if(hanging){
+      for(const [j,row] of rows.entries()){
+        row[0]*=scale
+        row[1]=scale*row[1]-.218*j*j
+        row[2]*=scale
+        row[3]*=scale
+      }
+    }
     const digit=joint('Digit'+s+'_'+i,hand,local(rows[0]))
     const tip=joint('Tip'+s+'_'+i,digit,local(rows[2]))
     const start=V(...local(rows[0]))
     at(p=>[digit,tip,smooth((p.distanceTo(start)-2.56)/1.7)],wrist,rot)
     tube(skin,rows,.69,7,3)
-    if(i<4)line([[x+.39,1.13,8.14],[x+.04,1.181,8.23],[x-.39,1.09,8.1]],.13)
+    if(i<4&&!hanging)line([[x+.39,1.13,8.14],[x+.04,1.181,8.23],[x-.39,1.09,8.1]],.13)
   }
 }
 
@@ -624,20 +683,23 @@ function arm(r,c,s,style){
   const hold=(style==='host'?s>0:s<0)&&seated&&style!=='diner'
   let elbow,wrist,rot
   if(style==='cap'){
-    elbow=hold?[-24.71,26.68,38.92]:[21,26.6,34.24]
-    wrist=hold?[-26.78,54.61,41.26]:[12,23.3,59.23]
+    start[0]=hold?-14.45:14.52
+    start[1]=hold?47.95:39.62
+    elbow=hold?[-14.32,27,48.64]:[18,26.6,44.24]
+    wrist=hold?[-20.91,55.19,49.41]:[7,23.3,64.23]
     rot=Q(0,-.87,.04)
   }else if(style==='bob'){
-    elbow=hold?[-18.32,24.8,45.3]:[22.4,26.3,30.21]
-    wrist=hold?[-13.81,39.43,49.88]:[14.1,22.8,47.39]
-    rot=Q(0,-.61,.06)
+    start[1]+=2.8
+    elbow=hold?[-20.7,30.27,22.43]:[2,30.24,20.5]
+    wrist=hold?[-9.44,38.98,32.58]:[-32.8,25.92,17.02]
+    rot=Q(1.35,-.32,.96)
   }else if(style==='host'){
-    elbow=hold?[26.17,32.28,36.35]:[-24.64,32.54,38.81]
-    wrist=hold?[24.42,47.9,49.61]:[-15.55,28.62,60]
-    rot=Q(-.015,.25,.06)
+    elbow=hold?[32.98,35.07,26.61]:[-23.66,13,13.31]
+    wrist=hold?[24.8,49.68,47.12]:[-11.8,16.7,33.19]
+    rot=Q(.4,.38,.18)
   }else if(style==='diner'){
-    elbow=[s*18,24.45,29.68]
-    wrist=[s*13,21.78,48.32]
+    elbow=[s*15-1,22.45,32.68]
+    wrist=[s*13-6,20.58,50.32]
     rot=Q(.014,-s*.41,.13)
   }else{
     elbow=[s*21.15,18.87,4]
@@ -656,8 +718,8 @@ function arm(r,c,s,style){
   const pivot=V(...elbow)
   const along=p=>[arm,lower,smooth((p.clone().sub(pivot).dot(axis)+5.4)/11.1)]
   at(along)
-  const end=hold?.39:.67
-  const surface=seated?(style==='diner'?18:style==='host'?25:19)+.57:-Infinity
+  const end=hold?(style==='host'?.30:style==='cap'?.47:.39):.67
+  const surface=seated&&!(style==='host'&&!hold)?({diner:55.5,host:97,bob:97,cap:97}[style]-r.floor)/c.scale+.38:-Infinity
   const sleeve=[
     [...bump(start,-4.92,1.73,-.57),1.04],
     [...bump(start,-2.21,1.19,-.31),4.83*h],
@@ -677,9 +739,27 @@ function arm(r,c,s,style){
   if(!seated){
     sleeve.splice(10,sleeve.length-10,[...lerpWrist(.58),6.71],[...lerpWrist(.88),6.01],[...lerpWrist(.96),4.76],[...lerpWrist(.981),.05])
   }
+  if(style==='bob'&&hold){
+    sleeve[3][3]*=1.34
+    sleeve[4][3]*=1.23
+    sleeve[5][3]*=1.32
+    sleeve[8][3]*=1.12
+  }
+  if(style==='cap'){
+    if(hold){
+      for(let i=3;i<10;i++)sleeve[i][0]+=3.64*sin((i-2)/7*PI)
+      sleeve[4][0]+=1.14
+      sleeve[5][3]*=1.11
+      sleeve[6][3]*=.94
+      sleeve[7][3]*=1.13
+      sleeve[9][3]*=.93
+    }
+  }
   const sleeveSurface=tube(shirt,sleeve,7,19,3,surface)
-  at(lower)
+  const foreLength=Math.max(1,V(...wrist).distanceTo(pivot))
+  at(hold?p=>[lower,'Wrist'+s,smooth((p.clone().sub(pivot).dot(fore)/foreLength-.58)/.42)]:lower)
   tube(skin,[[...lerpWrist(.18),.4],[...lerpWrist(.32),4.61*h],[...lerpWrist(.56),4.17*h],[...lerpWrist(.87),3.01*h],[...wrist,2.78*h],[...bump(wrist,0,hold?2.4:0,hold?0:1.93),1.81*h]],3,14,3,surface)
+  at(lower)
   if(seated){
     const rolled=tube(shirt,[[...lerpWrist(end-.18),5.49*h],[...lerpWrist(end-.08),6.83*h],[...lerpWrist(end+.021),6.91*h],[...lerpWrist(end+.042),4.77*h]],6,18,3,surface)
     if(style==='cap'){
@@ -699,6 +779,9 @@ function arm(r,c,s,style){
     draw([[4.54,2.62],[4.89,1.84],[5.46,1.05],[5.68,.21],[6.09,-.23]],.171)
     draw([[5.81,1.67],[6.24,1.12],[6.21,.63],[6.55,.45]],.11)
     draw([[6.51,-2.41],[6.99,-1.95],[7.09,-.81],[7.35,-.39],[7.85,.27],[8.33,.3]],.158)
+    draw([[3.18,-3.44],[3.54,-3.17],[4.43,-2.56],[4.59,-1.98],[5.05,-1.32],[5.36,-1.15]],.151)
+    draw([[4.75,.83],[5.26,1.29],[5.81,1.14],[6.18,1.21],[6.67,1.69]],.133)
+    draw([[7.73,-4.33],[7.96,-3.92],[8.4,-3.61],[8.9,-2.17],[8.82,-1.77]],.166)
     draw([[8.06,2.66],[8.49,2.35],[8.86,1.04],[9.52,.51],[9.88,-.67]],.131)
   }else{
     line([cuff(2.14,-1.76),cuff(3.22,-1.54),cuff(3.71,-.98),cuff(4.62,-1.18)],.185)
@@ -708,102 +791,241 @@ function arm(r,c,s,style){
     line([cuff(6.87,-1.26),cuff(7.2,-.67),cuff(7.58,.28),cuff(8.05,.59)],.184)
     line([cuff(8.37,1.76),cuff(8.8,1.47),cuff(9.32,.85),cuff(9.77,-.64)],.145)
   }
-  if(hold)grip(r,c,s,wrist,style)
-  else looseHand(r,c,s,wrist,rot)
+  if(hold)grip(r,c,s,wrist,elbow,style)
+  else looseHand(r,c,s,wrist,rot,style)
+  if(style==='walker'&&s>0){
+    at('Wrist1',wrist)
+    const canvas=cloth('#8a8190','#5f5b69')
+    for(const z of [-3,3])tube(pen,[[-6,-10,z],[-4,-6,z],[1,-3,z+.5],[6,-6,z],[8,-11,z]],.85)
+    r.loft(canvas,[[-23,.1,.2,1,4],[-21,7.2,4.1,1.5,4],[-16,9.6,5.1,1,4],[-12,8.6,5,1,4],[-9,6.6,4.1,1,4],[-8,5.66,3.72,1,4],[-8,.01,.01,1,4]])
+    line([[-2,-12,-3],[1,-14,-4.18],[6,-13,-4.18],[8,-11,-3]],.53)
+  }
+}
+
+// The whole exchange lasts 96 held poses at 24 fps on threes. Each gesture
+// has a preparation, a shorter accent and a rest. Here times are seconds
+// to allow the studio to step the eyes, body and fingers separately.
+const wrap=t=>T.MathUtils.euclideanModulo(t,nightSeconds)
+function gesture(t,a,b,c,d) {
+  return smooth((t-a)/(b-a))*(1-smooth((t-c)/(d-c)))
+}
+// Key the shut lid on a drawing. Between two drawings it would never
+// quite close on threes, especially during a quick double blink.
+const blinkDrawings={
+  cap:[7,26,52,55,82],
+  bob:[4,19,46,73],
+  host:[11,28,61,78,81],
+  diner:[3,39,65,90],
+  walker:[12,32,59,88]
+}
+
+// Solve the wrist in upper-arm space. The rolled elbow stays on the
+// countertop while the tumbler rim finds the lips under a changing nod.
+// The fingers, nails and drink all inherit the same wrist transform.
+function sipRig(r,s){
+  const b=r.joints, arm=b['Arm'+s], elbow=b['Elbow'+s], wrist=b['Wrist'+s]
+  const rest=wrist.position.clone(),axis=rest.clone().normalize()
+  const goal=V(),rim=V(),normal=V(),contact=V(),tilt=Q()
+  const angles=new T.Euler(0,0,0,'YXZ')
+  return (sip,tip,lower)=>{
+    tilt.setFromEuler(angles.set(-tip+.13*lower,r.turnIn*sip,s*.079*sip))
+    b.Head.localToWorld(goal.copy(r.lip))
+    arm.worldToLocal(goal).sub(elbow.position)
+    rim.copy(r.rim).applyQuaternion(tilt)
+    normal.copy(r.cupAxis).applyQuaternion(tilt)
+    contact.copy(goal).sub(rim).sub(rest).projectOnPlane(normal).normalize()
+    goal.sub(rim).addScaledVector(contact,-r.radius)
+    goal.lerpVectors(rest,goal,sip)
+    goal.z+=lower*(s<0?6.2:3.1)
+    goal.y-=lower*2.16
+    const length=goal.length()
+    elbow.quaternion.setFromUnitVectors(axis,goal.normalize())
+    wrist.position.copy(axis).multiplyScalar(length)
+    wrist.quaternion.copy(elbow.quaternion).invert().multiply(tilt)
+  }
+}
+
+function performance(r,style,phase){
+  const b=r.joints, cap=style==='cap', bob=style==='bob',host=style==='host'
+  // The Regular perches diagonally. Ease the spine toward the corner
+  // of the counter and keep the hip planted on the turned stool.
+  if(bob)b.Spine.position.add(V(12.24,0,2.97))
+  // The diner's legs face the stool rail, with a counterturn through
+  // the waist to glance out of the doorway.
+  const swivel=style==='diner'?.84:0
+  b.Pelvis.rotation.y=-swivel
+  const sip=cap||bob?sipRig(r,-1):null
+  const wristRest=b.Wrist1.position.clone()
+  return (body,hand,eyes)=>{
+    const t=wrap(body),h=wrap(hand),e=wrap(eyes)
+    const beat=(n,u=t,delay=0)=>sin(u*tau*n/nightSeconds+phase+delay)
+    const breath=beat(3), swaying=beat(1)
+    const close=Math.max(...blinkDrawings[style].map(i=>1-smooth(Math.abs(e-i/8)/.174)))
+    b.Spine.rotation.set(.009*breath,.007*swaying+swivel,0)
+    b.Chest.rotation.set(.008*breath,.009*beat(2),-.007*swaying)
+    b.Neck.rotation.y=.027*beat(2)
+    b.Head.rotation.set(.021*breath,.042*swaying,-.017*beat(2))
+    for(const s of sides){
+      b['Lid'+s].scale.y=1-.971*close
+      b['Arm'+s].rotation.set(-.011*beat(3,h),0,0)
+      b['Elbow'+s].rotation.set(.01*beat(2,h),0,0)
+      b['Wrist'+s].rotation.set(0,0,.022*beat(2,h))
+      b['Foot'+s].rotation.x=.018*beat(2,t,.61*s)
+      for(let i=0;i<5;i++) {
+        const loose=!(sip&&s<0||host&&s>0)
+        b['Digit'+s+'_'+i].rotation.x=(loose?.042:.007)*beat(2,h,.821*i)
+        b['Tip'+s+'_'+i].rotation.x=(loose?.062:.009)*beat(3,h,.44*i)
+      }
+    }
+    if(cap){
+      // A short drink. Lower the hand, listen to the bartender, then
+      // return to the opening silhouette without another immediate sip.
+      const raise=gesture(h,.62,1.48,3.41,4.27)
+      const tip=gesture(h,1.48,2.31,2.83,3.41)
+      const listen=gesture(t,4.28,5.13,7.16,8.52)
+      const nod=gesture(t,6.24,6.61,6.74,7.09)
+      b.Head.rotation.x+=.115*nod-.126*tip+.028*raise
+      b.Head.rotation.y+=.25*listen
+      b.Head.rotation.z+=.067*listen
+      b.Neck.rotation.y+=.072*listen
+      b.Chest.rotation.z-=.018*listen
+      b['Digit-1_0'].rotation.x=.19*raise
+      sip(raise,.175*raise+.23*tip,gesture(h,3.55,4.88,8.68,11.34))
+    }else if(bob){
+      // A toast, a quiet response and a later sip, with the free hand
+      // dangling over the edge and idly curling against the fascia.
+      const laugh=gesture(t,2.16,2.61,3.07,3.88)
+      const reply=gesture(t,4.02,4.55,5.43,5.94)
+      const raise=gesture(h,6.17,6.94,8.92,9.62)
+      const tip=gesture(h,6.95,7.71,8.31,8.85)
+      b.Head.rotation.y+=.15*reply+.054*laugh
+      b.Head.rotation.x+=-.131*laugh+.119*reply-.144*tip
+      b.Head.rotation.z-=.061*laugh
+      b.Chest.rotation.x+=.014*beat(6,t)*laugh
+      b.Wrist1.rotation.z+=.075*beat(2,h)
+      for(let i=0;i<4;i++)b['Tip1_'+i].rotation.x+=.29*gesture(h,3+i*.055,4,4.75,5.31+i*.08)
+      sip(raise,.26*raise+.415*tip,-.49*gesture(h,.12,.54,1.43,2.06))
+    }else if(host){
+      const offer=gesture(h,.35,.83,1.68,2.62)
+      const answer=gesture(t,4.83,5.5,7.52,8.87)
+      const nod=gesture(t,1.24,1.54,1.73,2.16)+gesture(t,5.41,5.74,5.94,6.62)
+      b.Head.rotation.y-=.39*answer
+      b.Head.rotation.x+=.125*nod-.083*answer
+      b.Neck.rotation.y-=.135*answer
+      b.Chest.rotation.y-=.063*answer
+      b.Elbow1.rotation.x=-.147*offer+.09*gesture(h,3.12,4.52,9.41,11.35)
+      b.Wrist1.rotation.z-=.166*offer+.084*answer
+      b.Wrist1.position.copy(wristRest)
+      b.Wrist1.position.z+=1.19*offer
+    }else if(style==='diner'){
+      const glance=gesture(t,1.81,2.87,4.81,5.73)
+      const nod=gesture(t,6.81,7.85,8.41,9.25)
+      b.Head.rotation.y-=.465*glance
+      b.Neck.rotation.y+=.11-.19*glance
+      b.Head.rotation.x+=.23*nod
+      b['Elbow-1'].rotation.x-=.28*gesture(h,.85,1.72,2.13,2.76)
+      b.Foot1.rotation.x+=.116*gesture(t,5.86,6.41,7.11,7.77)
+    }else{
+      const shift=gesture(t,1.33,3.26,8.52,10.73)
+      const look=gesture(t,7.53,8.36,9.99,11.24)
+      b.Spine.rotation.z+=.047*shift
+      b.Head.rotation.y+=.461*look
+      b.Neck.rotation.y+=.133*look
+      b.Chest.rotation.y+=.094*look
+      b.Arm1.rotation.x+=.13*beat(2,h)
+      b.Elbow1.rotation.z+=.078*beat(3,h,.59)
+      b['Arm-1'].rotation.x-=.191*shift
+      b['Elbow-1'].rotation.x-=.266*shift
+    }
+  }
 }
 
 function character(scene,name,position,yaw,style,phase){
   const r=atelier(name), c=wardrobe(style)
+  r.floor=position[1]
   jacket(r,c,style)
   for(const s of sides) {
     leg(r,c,s,style)
     arm(r,c,s,style)
   }
-  const root=r.finish(scene),b=r.joints
+  const root=r.finish(scene)
   root.position.set(...position)
   root.rotation.y=yaw
-  const talking=style==='host',holding=style==='cap'||talking||style==='bob'
-  // Shoulder and forearm counter-rotate slightly with the sip. The hand,
-  // cup, watch, fingers and glints all travel as a single nested chain.
-  return t=>{
-    const w=t+phase
-    const breath=sin(w*1.57), look=sin(.72*w+sin(w*.8)*.51)
-    const sip=holding?smooth((sin(w*.78)-.31)/.66):0
-    b.Spine.rotation.x=.008*breath
-    if(style==='cap'){
-      b.Spine.position.x=-3.1
-      b.Chest.position.x=-4.24
-      b.Head.rotation.order='YXZ'
-    }
-    b.Chest.rotation.set(.005*breath,.011*sin(w*.91),.012*sin(w*.58))
-    b.Neck.rotation.y=.037*look
-    b.Head.rotation.set(.021*breath-.037*sip+(talking?.043*sin(2.86*w):0),.061*look,-.017*cos(1.13*w))
-    const blink=1-.966*smooth(1-Math.abs(w%5.42-3.3)/.127)
-    for(const s of sides){
-      b['Lid'+s].scale.y=blink
-      const gesture=holding && (talking?s>0:s<0)
-      b['Arm'+s].rotation.x=-.007*breath-(gesture?.019*sip:0)
-      b['Elbow'+s].rotation.x=gesture?-.104*sip:.006*sin(w*1.42)
-      b['Wrist'+s].rotation.z=gesture?s*.081*sip:.023*sin(w*.92)
-      b['Foot'+s].rotation.x=.022*sin(.79*w+.61*s)
-      for(let i=0;i<4;i++) {
-        b['Digit'+s+'_'+i].rotation.x=(gesture?.009:.031)*sin(w+.821*i)
-        b['Tip'+s+'_'+i].rotation.x=.017*sin(w+.44*i)
-      }
-    }
-  }
+  root.scale.setScalar(c.scale)
+  markDelayed(root,r.joints.Head)
+  return performance(r,style,phase)
 }
 
 function onCounter(scene){
-  const r=atelier('Glassware')
-  const {at,loft,line,tube,ball}=r
-  function place(type,x,z,scale,angle=0,y=97){
-    at(null,[x,y,z],Q(0,angle))
-    drink(r,type,scale)
-    ball(paint('#434153',{glaze:true,region:'set',spec:0}),[0,.043,0],[4.57*scale,.082,3.98*scale])
+  const glassware=new T.Group()
+  glassware.name='Glassware'
+  scene.add(glassware)
+  // Keep the original bind coordinates for the wash. Each item pivots
+  // where its foot meets the counter, including its ink and contact glaze.
+  function barItem(name,x,z,draw,angle=0){
+    const r=atelier(name),base=V(x,97,z)
+    r.at(null,base,Q(0,angle))
+    draw(r)
+    markDelayed(r.finish(glassware),base)
   }
-  place('stein',4.43,-169.2,.731,.24)
-  place('bottle',10.93,-166.8,.61,-.34)
-  place('bottle',14.41,-177.28,.73,.49)
-  place('stein',20.43,-168.41,.769,.21)
-  place('stein',110.7,-169.08,1.22,.63)
-  place('bottle',161.37,-174.19,1.18,-.48)
+  function vessel(r,type,scale){
+    drink(r,type,scale)
+    r.ball(paint('#434153',{glaze:true,region:'set',spec:0}),[0,.043,0],[4.57*scale,.082,3.98*scale])
+  }
+  function place(type,x,z,scale,angle){
+    barItem(type==='stein'?'Beer stein':'Bottle',x,z,r=>vessel(r,type,scale),angle)
+  }
+  place('stein',4.43,-161.9,.682,.21)
+  place('bottle',10.36,-161.35,.552,-.52)
+  place('bottle',13.79,-166.16,.631,.37)
+  place('stein',18.9,-161.41,.717,.33)
+  place('stein',97.8,-151,1.136,2.87)
+  place('bottle',136.73,-145.6,1.24,-.71)
   place('bottle',211,-170.91,1,-.34)
   place('stein',245.87,-181.87,1,.23)
-  place('bottle',-8,-270,.92,.58)
-  place('stein',8,-295,1,.34)
-  place('bottle',-121,-475,.95,.26,94)
-  place('red',-114,-470,.75,-.13,94)
-  function canister(x,z,y=97){
-    at(null,[x,y,z])
+  // Drinks at the distant noodle stand stay with the alley.
+  const stand=atelier('Noodle stand drinks')
+  stand.at(null,[-121,55.5,-475],Q(0,.26))
+  vessel(stand,'bottle',.56)
+  stand.at(null,[-114,55.5,-470],Q(0,-.13))
+  vessel(stand,'red',.46)
+  stand.finish(glassware)
+
+  function canister({loft,tube,line},plain){
     loft(porcelain,[[0,.05,.05],[0,3.51,3.51],[8.97,3.87,3.87],[8.93,3.4,3.4],[7.04,3.38,3.38],[7.01,.04,.04]])
-    for(let i=0;i<12;i++){
-      const a=i*2.4,b=1.41+1.51*sin(4*i)
-      tube(i%5===0?red:i%2?wood:cream,[[b*sin(a),7,b*cos(a)],[b*sin(a)*1.97,16.15+2*sin(i),b*cos(a)*1.91]],.32,6)
+    loft(blueGlass,[[8.63,3.85,3.85],[8.69,4.17,4.17],[9.45,4.18,4.18],[9.55,3.79,3.79]])
+    for(let i=0;i<14;i++){
+      const a=i*2.4,b=2.13+.72*sin(4*i)
+      const end=[b*sin(a)*1.38,15.2+1.55*sin(i),b*cos(a)*1.31]
+      tube(plain?cream:i%3===0?wood:red,[[b*sin(a),7,b*cos(a)],end],.41,6)
+      line([[b*sin(a)-.37,9.68,b*cos(a)+.29],[end[0]-.34,end[1]-.42,end[2]+.2],[end[0]+.05,end[1]+.06,end[2]]],.154)
     }
+    for(const y of [.29,8.75,9.51])line(Array.from({length:22},(_,i)=>{
+      const a=i*.29
+      return [sin(a)*(y>1?4.19:3.6),y,cos(a)*(y>1?4.19:3.6)]
+    }),.16)
     line([[-3.11,.81,1.4],[-3.03,3.4,2.46],[-2.28,8.68,3.26]],.27,white)
-    at(null,[x+5.54,y,z+5.19])
+  }
+  barItem('Chopstick holder',111.13,-149.73,r=>canister(r,false))
+  barItem('Condiment pot',106.53,-144.17,({loft,ball})=>{
     loft(wood,[[0,0,0],[.07,2.48,2.48],[4.07,2.64,2.64],[4.91,2.05,2.05],[5.6,0,0]])
     loft(blueGlass,[[4.37,2.74,2.74],[5.34,2.71,2.71],[5.77,.31,.31]])
     ball(pen,[0,5.91,0],[.81,.72,.89])
-  }
-  canister(124,-168.41)
-  canister(118.92,-180.34)
-  canister(-188,-484.3,94)
-  r.finish(scene)
+  })
+  barItem('Chopstick holder',109.1,-160.8,r=>canister(r,true))
 }
 
 export function addPatrons(scene){
   const actors=[
-    character(scene,'Last round',[43,78,-123],2.82,'cap',.1),
-    character(scene,'Regular',[-48,78,-197],PI/2,'bob',3.55),
-    character(scene,'Bartender',[61,72,-228],-PI/2,'host',5.49),
-    character(scene,'Late supper',[-151,76,-432],PI,'diner',3.18),
-    character(scene,'Arrival',[-99,91,-422],PI,'walker',6.15),
+    character(scene,'Last round',[35.5,78,-121],2.42,'cap',.1),
+    character(scene,'Regular',[-29,76,-162],1.815,'bob',3.55),
+    character(scene,'Bartender',[60,65,-237],-1.383,'host',5.49),
+    character(scene,'Late supper',[-155.9,45.87,-432],-2.57,'diner',3.18),
+    character(scene,'Arrival',[-105,50.44,-422],PI-.09,'walker',6.15),
   ]
   onCounter(scene)
-  function update(t){
-    for(const actor of actors)actor(t)
+  function update(t,hand=t,eyes=t){
+    for(const actor of actors)actor(t,hand,eyes)
   }
   update(0)
   return update

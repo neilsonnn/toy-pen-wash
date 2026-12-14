@@ -28,3 +28,15 @@ export function lift(study,pointer,settings) {
     settings.marks.push({geometry:object.geometry.id,spot:[...p,r/object.matrixWorld.getMaxScaleOnAxis()]})
   }
 }
+
+// The bottom of the painted figure is a plane in the original stage.
+// A perspective reference cuts on a slope through the depth of the
+// counter. A parallel reference gives both dress poses one level edge.
+// Encode the plane in the reserve slot with a negative type marker.
+export function figureReserve({figureEdge,referencePlane,homeDistance,live}){
+  if(figureEdge==null)return null
+  const {origin,height}=referencePlane
+  const down=(figureEdge-.5)*height
+  const slope=live.camera.isOrthographicCamera?0:down/homeDistance
+  return [origin.y-down-slope*origin.z,slope,height/816,-1]
+}

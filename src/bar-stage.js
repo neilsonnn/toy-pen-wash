@@ -2,6 +2,13 @@ import * as T from 'three'
 import {batchSurfaces,markStroke} from './surfaces.js'
 import {paint,ink} from './paint.js'
 import {D,pt,white,pen} from './bar-rig.js'
+import {backWall,ceiling,underCeiling,washRoom,diningRoom} from './bar-stage-room.js'
+import {stageSolids} from './bar-stage-solids.js'
+import {barDrinks} from './bar-stage-drinks.js'
+import {cabinet,seeShelves} from './bar-stage-shelves.js'
+import {worktop,chairs,floor} from './bar-stage-furniture.js'
+import {tableCard,condiments,sideBottles} from './bar-stage-table.js'
+import {beerEngine,register,sideService} from './bar-stage-service.js'
 const {PI:pi}=Math
 const {lerp}=T.MathUtils
 function sample(rows, t) {
@@ -14,6 +21,21 @@ export function barStage(scene){
   let seed = 7571
   const rng = () => (seed = seed * 16807 % 2147483647) / 2147483647
   const batches=new Map()
+  // Architectural units can be inspected and hidden without moving any
+  // of the counter props. Keep paint batches together within each unit.
+  function finishPart(name){
+    const group=new T.Group()
+    group.name=name
+    for(const [material,parts] of batches){
+      const mesh=new T.Mesh(batchSurfaces(parts),material)
+      mesh.name=name+' / '+material.name
+      group.add(mesh)
+      for(const g of parts)g.dispose()
+    }
+    scene.add(group)
+    batches.clear()
+    return group
+  }
   function add(g,m) {
     if (!g.index) g.setIndex(Array.from({length:g.attributes.position.count},(_,i)=>i))
     if (!g.attributes.normal) g.computeVertexNormals()
@@ -36,13 +58,6 @@ export function barStage(scene){
     g.setIndex(idx)
     add(g,m)
     return g
-  }
-  // [height, left, right, depth of center, sagittal radius]
-  function lathe(rows,m,n=36,steps=3) {
-    grid(n,(rows.length-1)*steps,m,(u,v)=>{
-      const [y,a,b,z,r] = steps===1 ? rows[Math.round(v*(rows.length-1))] : sample(rows,v*(rows.length-1))
-      return pt(lerp(a,b,0.5+0.5*Math.cos(2*pi*u)),y,z+r*Math.sin(2*pi*u))
-    })
   }
   // Sweep an elliptical section around a tapered spline.
   function stroke(rows,m,n=12,steps=4) {
@@ -70,50 +85,29 @@ export function barStage(scene){
     const k=1-z/D,p=pt(x,y,z)
     add(new T.BoxGeometry(w*k,h*k,d).rotateZ(a).translate(p.x,p.y,p.z),m)
   }
-  const contour = (rows,x,y) => {
-    let i = 1
-    while(i<rows.length-1 && y>rows[i][0]) i++
-    const [ya,la,ra,za,da] = rows[i-1], [yb,lb,rb,zb,db]=rows[i]
-    const k = T.MathUtils.clamp((y-ya)/(yb-ya),0,1),a=lerp(la,lb,k),b=lerp(ra,rb,k)
-    return lerp(za,zb,k)+lerp(da,db,k)*Math.sqrt(Math.max(0,1-((x-(a+b)/2)/((b-a)/2))**2))
-  }
-  // Keep construction lines and gathering attached when orbiting the model.
-  function onSurface(surface,points,w,m=pen) {
-    const path=[]
-    for(let i=0;i<=3*(points.length-1);i++){
-      const [x,y]=sample(points,i/3)
-      path.push([x,y,surface(x,y)+3.5])
-    }
-    line(path,w,m)
-  }
   // Set carpentry. Build quadrilateral solids from perspective layout corners,
   // then run a fine, slightly off-register pen stroke along selected edges.
   const set=(base,shadow,spec=.12,extra={})=>paint(base,{region:'set',shadow,spec,...extra})
-  const ultramarine=set('#1c1d34','#151321',.025)
-  const night=set('#211826','#170f19',.03)
-  const wall=set('#242440','#1c192b',.035)
-  const pane=set('#302941','#231d2d',.05)
-  const denim=set('#2c3860','#191f40',.08)
+  const ultramarine=set('#1d1927','#15131f',.025)
+  const night=set('#231a26','#18111a',.03)
+  const pane=set('#28243a','#1c1b28',.04)
+  const denim=set('#2a3562','#191f40',.08)
   const marine=set('#40558b','#24305e')
-  const walnut=set('#483039','#2a1c25',.17)
+  const walnut=set('#412d37','#261a23',.14)
   const oak=set('#975c4d','#5d3b3c',.3)
-  const edge=set('#704946','#40292f',.14)
   const cider=set('#bc8258','#835236',.48)
-  const cork=set('#dfb469','#916039',.54)
   const steel=set('#697397','#3b405d',.4)
   const crystal=set('#a6afd6','#5c648b',.6)
   const bottleBlue=set('#7986af','#454e76',.45)
   const porcelain=set('#d7d5df','#9d96ab',.25)
   const slate=set('#b0b1ce','#7e819e',.25)
   const paper=set('#d5cdd6','#a799aa',.06)
-  const reserve=set('#e6e0e3','#c7bfd1',.1,{unink:1})
-  const vermilion=set('#b52e36','#711f30',.44)
   const wine=set('#6d283c','#451d32',.32)
   const green=set('#46845c','#275640',.34)
   const teal=set('#346157','#20453c',.36)
   const amber=set('#bc6e3a','#7c412d',.46)
   const gold=set('#c69052','#835036',.74)
-  const topaz=ink('#ffc97d'), silver=ink('#cacde8')
+  const silver=ink('#cacde8')
   const sepia=ink('#3c2833'), midnight=ink('#171424'), lamp=ink('#fbce9c')
   const sky=ink('#929cc5'),sunken=ink('#282034')
   function plank(points,m,thick=2) {
@@ -138,361 +132,252 @@ export function barStage(scene){
   }
   function poster(x,y,w,h,z,m,slant=-.21,rules=6,strokeMat=pen) {
     const d=slant*w
-    panel([[x,y,z],[x+w,y+d,z],[x+w*1.03,y+h+d,z],[x-2,y+h,z]],m,2,1.1)
-    ball(x+w*.48,y+d*.45+10,z+4,3,4,2,strokeMat)
-    for(let i=0;i<rules;i++) {
-      const u=x+w*(.1+rng()*.11), v=y+h*(.17+.74*i/rules),s=w*(.31+rng()*.48)
-      writing([[u,v,z+5],[u+.23*s,v+.23*s*slant+rng()*2,z+5],
-        [u+.42*s,v+.42*s*slant-2,z+5],[u+.69*s,v+.69*s*slant+1,z+5],[u+s,v+s*slant-2,z+5]],i===0?1.9:.96,strokeMat)
-      if (rng()>.61) writing([[u-5,v+6,z+6],[u+11,v+2,z+6],[u+s*.58,v+3+s*.58*slant,z+6]],.82,strokeMat)
+    const depth=typeof z==='function'?z:()=>z
+    const onBoard=(u,v,r=0)=>[u,v,depth(u)+r]
+    const corner=(u,v)=>{
+      const r=4*Math.sin(pi*v)*Math.sin(pi*u)+4.4*u*u*v
+      return onBoard(x+w*u-3*v+1.34*Math.sin(4*v+u),y+d*u+h*v+1.36*Math.sin(8*u)*v,r)
+    }
+    grid(10,7,m,(u,v)=>pt(...corner(u,v)),false)
+    for(const s of [0,1]){
+      line(Array.from({length:8},(_,i)=>lift(corner(s,i/7),1.4)),1.04)
+      line(Array.from({length:9},(_,i)=>lift(corner(i/8,s),1.4)),1.21)
+    }
+    ball(...onBoard(x+w*.59,y+d*.59+9,4),2.51,2.94,3.1,strokeMat)
+    const written=(p,r)=>writing(p.map(([a,b])=>onBoard(x+w*a,y+d*a+h*b,8)),r,strokeMat)
+    written([[.046,.142],[.198,.102],[.362,.116],[.514,.093]],1.19)
+    written([[.232,.14],[.308,.162],[.387,.143]],1.31)
+    written([[.218,.193],[.283,.185],[.353,.194]],1.02)
+    written([[.563,.148],[.594,.119],[.642,.148],[.599,.158],[.551,.15]],.93)
+    for(let i=0;i<rules;i++){
+      const v=.234+.694*i/rules,s=.13+rng()*.19,u=.085+rng()*.114
+      written([[u,v],[u+.17*s,v+.005],[u+.48*s,v-.004],[u+s,v-.013]],i===0?1.27:1.05)
+      if(i%4===1)continue
+      const a=u+s+.023+.12*rng(),b=Math.min(.91,a+.15+rng()*.29)
+      written([[a,v+.002],[a*.57+b*.43,v-.008],[b,v+.004]],.99)
+      if(rng()>.59)written([[a+.01,v+.043],[a+.081,v+.034],[b-.043,v+.036]],.78)
     }
   }
-  // Ceiling and the service door at the far end.
-  box(728,450,-2975,3900,2200,60,night)
-  panel([[-560,-780,-2450],[2170,-630,-2380],[680,331,-2280],[-560,219,-2290]],ultramarine,28,0)
-  panel([[-670,181,-2230],[649,326,-2230],[651,1102,-2230],[-640,1091,-2230]],wall,40)
-  panel([[560,351,-2202],[860,178,-1500],[845,981,-1500],[554,978,-2202]],denim,32)
-  for(let i=0;i<18;i++) {
-    const x=i*46-210, y=260+x*.1,z=-2222
-    panel([[x,y,z],[x+45,y+4.6,z],[x+45,906,z],[x,906,z]],i%4===1?pane:wall,10,.7,midnight)
-    line([[x+4,y+7,z+8],[x+5,y+52,z+8],[x+4,y+170+rng()*80,z+8]],.76)
-  }
-  line([[-30,253,-2208],[118,265,-2208],[336,287,-2208],[586,315,-2208],[647,323,-2208]],2.5)
-  line([[132,269,-2204],[290,285,-2204],[412,302,-2204],[602,323,-2204]],1.08)
+  const solids=stageSolids({grid,add})
+  const tools={...solids,grid,add}
+  ceiling(tools)
+  const overhead=finishPart('Ceiling')
+  washRoom(overhead)
+  const sideCutaways=diningRoom(tools,finishPart)
+  backWall(tools)
+  const depth=x=>D-1/lerp(1/(D+2220),1/(D+1728),(x-549)/121)
+  panel([[549,316,depth(549)],[670,256,depth(670)],[670,964,depth(670)],[549,979,depth(549)]],denim,31)
   panel([[338,376,-2112],[545,397,-2112],[524,715,-2112],[304,708,-2112]],night,52,1.6)
   panel([[349,392,-2093],[521,408,-2093],[497,709,-2093],[324,697,-2093]],ultramarine,22,1.62)
-  panel([[353,396,-2088],[513,412,-2088],[491,678,-2088],[333,670,-2088]],denim,8,1.28)
-  for (let i=0;i<8;i++) {
-    const x=355+i*21
-    line([[x,397+(x-352)*.1,-2070],[x+2+rng()*7,447,-2070],[x-17,535,-2070],[x+7,611,-2070]],.87,i%2?midnight:ink('#202444'))
+  for(const [x,y,w] of [[342,396,55],[403,401,63],[472,410,32]]){
+    panel([[x,y,-2050],[x+w,y+4,-2050],[x+w-3,y+12,-2050],[x+1,y+9,-2050]],night,11,1.12)
+    line([[x+1,y+3,-2045],[x+w*.6,y+5,-2045],[x+w-4,y+7,-2045]],1.47,ink('#353355'))
   }
-  for(let i=0;i<3;i++) box(375+i*56,401+i*5.5,-2055,40,6,8,night,-.1)
-  panel([[402,333,-2081],[516,346,-2081],[510,389,-2081],[396,376,-2081]],walnut,12,1.58)
+  for(const p of [
+    [[392,411],[375,444],[356,455],[346,451],[360,448],[381,423]],
+    [[397,408],[405,436],[419,462],[436,450],[450,427]],
+    [[362,404],[389,400],[394,397],[473,404],[519,413]],
+    [[318,546],[329,445],[335,382],[347,373],[393,378],[504,388],[542,397],[540,441],[524,504]],
+    [[354,375],[354,383],[397,383],[464,391],[525,396],[528,402]],
+    [[527,406],[534,410],[535,444],[511,546]],
+    [[418,371],[398,372],[395,344],[390,344],[390,373],[383,377]]
+  ])line(p.map(([x,y])=>[x,y,-2044]),1.16,midnight)
+  panel([[402,333,-2081],[516,346,-2081],[510,389,-2081],[396,376,-2081]],set('#40242a','#231621'),12,1.58)
   panel([[410,341,-2076],[507,351,-2076],[503,380,-2076],[404,370,-2076]],night,4,.95)
-  for(let i=0;i<5;i++) {
-    const x=416+16*i,y=352+i*1.6
-    writing([[x,y+8,-2067],[x+6,y,-2067],[x+10,y+12,-2067],[x+15,y+3,-2067]],2.5,ink('#672d30'))
-  }
-  box(49,365,-1821,182,9,62,night,-.08)
-  box(49,374,-1830,175,8,51,pane,-.08)
-  for(let i=0;i<4;i++) {
-    const x=24+i*28
-    line([[x-30,352,-1881],[x-40,307,-1881],[x-27,278,-1881],[x,284,-1881],[x+5,327,-1881],[x-12,354,-1881]],1.5)
-  }
-  ball(511,278,-1910,22,12,6,night,.17)
-  ball(511,277,-1903,18,8,4,pane,.17)
-  poster(166,372,91,140,-1981,marine,.14,8)
-  poster(233,473,75,106,-1930,denim,.14)
-  poster(147,545,104,84,-1920,wine,.08,4)
-  poster(571,472,67,104,-1550,bottleBlue,-.56,4)
-  poster(590,451,72,114,-1510,slate,-.51,6)
+  for(const p of [
+    [[413,365],[424,355],[432,365],[424,353],[420,361],[439,367]],
+    [[437,353],[451,356],[447,361],[452,368],[464,358],[451,363]],
+    [[458,370],[468,362],[473,358],[483,360],[474,372],[485,362],[491,369]],
+    [[464,373],[492,376],[493,363],[498,355]]
+  ])writing(p.map(([x,y])=>[x,y,-2067]),2,ink('#4f242a'))
+  box(49,365,-2171,182,9,92,night,-.08)
+  box(49,374,-2178,175,8,76,pane,-.08)
+  poster(166,372,91,140,-2213,marine,.14,8)
+  poster(233,473,75,106,-2206,denim,.14)
+  poster(147,545,104,84,-2201,wine,.08,4)
+  poster(571,472,67,104,x=>depth(x)+17,bottleBlue,-.56,4)
+  poster(590,451,72,114,x=>depth(x)+33,slate,-.51,6)
 
-  // Side wall and bottle shelves. Each course gets progressively larger,
-  // with closer bottles projecting in front of the far ones.
-  panel([[598,357,-2050],[1900,-590,-55],[1900,1180,-55],[598,963,-2050]],walnut,95,1.3)
-  panel([[653,351,-1930],[1300,-90,-292],[1303,840,-292],[653,861,-1930]],night,80,1.5)
-  function rack(x1,y1,z1,x2,y2,z2,h) {
-    panel([[x1,y1,z1],[x2,y2,z2],[x2,y2+h,z2],[x1,y1+h,z1]],edge,98,1.2)
-    panel([[x1,y1+h,z1],[x2,y2+h,z2],[x2+31,y2+h+12,z2-95],[x1+20,y1+h+5,z1-95]],night,18,.93)
-    line([[x1,y1+1,z1+5],[(x1+x2)/2,(y1+y2)/2,(z1+z2)/2+6],[x2,y2+1,z2+4]],1.39,ink('#b38a85'))
+  const service=finishPart('Service door')
+  washRoom(service)
+  cabinet(tools)
+  const rackUnit=finishPart('Back bar')
+  // The stockroom notices are pinned loosely. Curl each leaf at the
+  // corners and draw its lettering and torn edges at the same depth.
+  panel([[1238,-77,-115],[1670,-430,-115],[1670,1316,-115],[1227,1316,-115]],walnut,65,1.15)
+  plank([[1253,551,-113],[1370,537,-113],[1371,562,-113],[1254,591,-113]],night,4)
+  for(const [x,y,z,r] of [[1251,122,-102,2],[1328,83,-103,2.2],[1255,354,-93,2.1],[1325,180,-86,1.9],[1337,471,-96,2.9]]){
+    solids.beam(pt(x,y,-118),pt(x,y,z),r,steel)
+    if(x!==1251&&x!==1337)ball(x,y,z,2.62,2.32,1.62,midnight)
   }
-  rack(610,343,-1850,1240,-97,-185,36)
-  // Glass feet catch the oblique ceiling light just above the cornice.
-  for(let i=0;i<11;i++){
-    const x=878+i*29,y=343-(x-610)*440/630,z=-1850+(x-610)*1665/630-48
-    line([[x-8,y+1,z],[x-5,y-28,z],[x+2,y-47,z],[x+7,y-44,z],[x+11,y-16,z]],1.21,midnight)
-    line([[x-4,y-6,z],[x+4,y-15,z],[x+12,y-18,z]],.9,sunken)
-  }
-  rack(684,432,-1710,1222,220,-186,18)
-  rack(647,582,-1740,1240,442,-154,20)
-  rack(705,656,-1605,1270,618,-183,31)
-  // Glass is built as opaque painted sections, preserving the irregular light
-  // shapes and bands through the neck, shoulder and label even in line mode.
-  function bottle(x,y,z,w,h,bodyMat,label,capMat,kind=0,shelved=false) {
-    const nw=kind===1?.135:kind===2?.212:.159
-    const neckEnd=kind===1?.32:kind===2?.22:.35
-    const sx=u=>x+u*w, sy=v=>y-h+v*h
-    const ring=(t,r)=>[sy(t),sx(-r),sx(r),z,w*r]
-    const profile=[ring(0,.001),ring(.005,nw*1.05),ring(.024,nw),ring(neckEnd-.045,nw*.9),ring(neckEnd,nw*1.06),
-      ring(neckEnd+.042,.34),ring(neckEnd+.107,.492),ring(neckEnd+.158,.5),ring(.92,.487),
-      ring(.978,.47),ring(.996,.42),ring(1,.018)]
-    const front=(u,v,d=3)=>[sx(u),sy(v),contour(profile,sx(u),sy(v))+d]
-    const stripe=(pts,t,m,draw=line)=>draw(pts.map(([u,v,r])=>[...front(u,v,5),r]),t,m)
-    const band=(start,end,width,m,d=1.8)=>{
-      grid(16,4,m,(u,v)=>{
-        const t=lerp(start,end,v)+.006*Math.sin(3.1*u),a=(.5-u)*width*pi
-        const r=contour(profile,x,sy(t))-z
-        return pt(x+(r+d)*Math.sin(a),sy(t),z+(r+d)*Math.cos(a))
-      })
+  function notice(z,rows,m,marks,edge=pen){
+    const curl=(x,y)=>z+1.06*Math.sin(.054*x+.021*y)+.84*Math.sin(.114*y-.047*x)
+    const corner=(u,v)=>{
+      const [l,t,r,b]=sample(rows,v*(rows.length-1))
+      const x=lerp(l,r,u),y=lerp(t,b,u)+Math.sin(pi*u)*Math.sin(7*u+v)*2.4
+      return [x,y,curl(x,y)]
     }
-    lathe(profile,bodyMat,18,1)
-    lathe([ring(.003,nw*1.1),ring(.013,nw*1.15),ring(.05,nw*1.09),ring(.056,nw*1.15),ring(.094,nw*1.1),ring(.1,nw)],capMat,14,1)
-    band(.117,.15,1.5,capMat)
-    band(.571,.811,.87,label)
-    band(.841,.9,.75,label)
-    const rim=shelved?sky:white
-    stripe([[-nw*.75,.022],[-nw*.74,.056],[-nw*.66,.085]],w*.025,rim)
-    stripe([[-nw*.6,.121],[-nw*.61,.177],[-nw*.72,.27]],w*.036,rim)
-    stripe([[-.23,neckEnd+.045],[-.32,neckEnd+.073],[-.4,neckEnd+.109],[-.415,neckEnd+.153]],w*.035,rim)
-    stripe([[.22,neckEnd+.048],[.38,neckEnd+.112],[.42,.555],[.433,.724]],w*.03,rim)
-    stripe([[-.41,.58],[-.43,.701],[-.44,.927]],w*.021,rim)
-    stripe([[-.34,.94],[-.22,.966],[.07,.97],[.21,.96]],w*.02,silver)
-    stripe([[-.34,.604],[-.21,.593],[.023,.599],[.34,.591]],w*.022,sepia)
-    stripe([[-.28,.758],[-.17,.766],[.14,.755],[.2,.76]],w*.022,sepia)
-    if(kind===1)band(.505,.537,.89,cork)
-    if(kind===2)band(.176,.246,1.1,label)
-    const sigil=[
-      [[-.29,.636],[-.06,.638],[.22,.671],[-.18,.66],[-.32,.71]],
-      [[-.31,.666],[-.11,.696],[.07,.643],[.23,.665],[.07,.712]],
-      [[-.25,.69],[.14,.644],[.24,.653],[.02,.687],[-.08,.717]]
-    ]
-    stripe(sigil[kind],w*.05,kind===1?midnight:ink('#872f38'),writing)
-    if(shelved){
-      stripe([[-.14,.031],[-.11,.29],[-.42,neckEnd+.09],[-.49,.555],[-.47,.884]],1,midnight)
-      stripe([[.12,.144],[.16,neckEnd],[.49,neckEnd+.12],[.465,.679]],.99,midnight)
+    const steps=4*(rows.length-1)
+    grid(18,steps,m,(u,v)=>pt(...corner(u,v)),false)
+    for(const side of [0,1]){
+      line(Array.from({length:19},(_,i)=>lift(corner(i/18,side),1.8)),1.17,edge)
+      line(Array.from({length:steps+1},(_,i)=>lift(corner(side,i/steps),1.8)),side?1.43:1.1,edge)
     }
+    for(const path of marks)writing(path.map(([x,y,r])=>[x,y,curl(x,y)+2.3,r]),.96,edge)
   }
-  const bodies=[bottleBlue,teal,steel,amber,denim,wine,steel]
-  const labels=[steel,bottleBlue,slate,bottleBlue,wall]
-  const caps=[gold,wine,steel,teal,night]
-  for(let r=0;r<2;r++) {
-    const low=r===1, end=low?1240:1222, start=low?647:684
-    let x=685, k=0
-    while(x<end-9) {
-      const u=(x-start)/(end-start), w=lerp(18,49,u)*(.84+.37*rng()),h=lerp(49,143,u)*(.76+.35*rng())
-      const y=lerp(low?582:432,low?442:220,u),z=lerp(low?-1740:-1710,low?-154:-186,u)-25
-      bottle(x,y+4,z,w,h,bodies[(k+5*r)%7],labels[(k+2*r)%5],caps[(3*k+r)%5],k%3,true)
-      x+=w*(.82+.24*rng())
-      k++
-    }
+  const faded=set('#b6bed8','#9699b9',.11,{seamInk:.04})
+  const placard=set('#ded9e1','#bfb5c6',.07,{seamInk:.28})
+  notice(-111,[[1206,93,1424,-27],[1208,126,1416,24],[1203,181,1408,87],
+    [1197,225,1406,141],[1196,249,1398,152],[1223,258,1392,158]],marine,[
+    [[1218,233],[1236,228],[1256,214]],[[1213,247],[1231,238],[1239,242],[1245,237]],
+    [[1221,171],[1225,164],[1241,160],[1250,148]],[[1219,184],[1233,182],[1253,165]],
+    [[1228,110],[1239,101],[1267,92],[1271,95],[1288,88]],
+    [[1234,112],[1239,107],[1258,105]],[[1296,62],[1319,47],[1368,19]],
+    [[1291,48],[1305,43],[1344,19],[1355,14]],[[1274,61],[1289,61],[1294,75],[1289,96]]
+  ],midnight)
+  notice(-106,[[1246,119,1347,71],[1248,143,1345,103],[1246,173,1343,139],
+    [1243,203,1340,158],[1236,213,1340,165]],marine,[
+    [[1238,120],[1254,117],[1265,112],[1274,112],[1286,117]],
+    [[1259,139],[1268,137],[1283,132]],[[1265,147],[1273,145],[1278,139]],
+    [[1295,127],[1301,124],[1314,119]],[[1264,160],[1283,153],[1296,144],[1317,139]],
+    [[1327,81],[1334,86],[1338,82],[1335,76],[1327,81]]
+  ],midnight)
+  ball(1251,122,-102,3.5,4,3,midnight)
+  ball(1252,120,-101,1,1.5,1,sky)
+  notice(-101,[[1248,160,1347,139],[1246,190,1352,158],[1242,210,1357,164]],faded,[])
+  notice(-96,[[1173,356,1272,330],[1177,379,1269,366],[1181,405,1271,399],[1185,486,1266,454]],placard,[
+    [[1197,399],[1218,391],[1243,384],[1262,381],[1255,389],[1235,396],[1211,405],[1202,403]],
+    [[1208,395],[1228,388],[1253,382]],[[1215,379],[1223,373],[1229,373]]
+  ])
+  notice(-91,[[1247,208,1359,160],[1246,247,1353,208],[1239,266,1348,239],
+    [1230,304,1346,261],[1225,350,1351,297],[1227,370,1354,328]],placard,[
+    [[1268,234],[1283,228],[1306,214],[1326,205],[1324,209],[1304,215]],
+    [[1270,245],[1278,240],[1287,242],[1303,234],[1309,228]],
+    [[1266,264],[1276,256],[1305,243],[1328,233],[1318,238]],
+    [[1257,291],[1263,284],[1271,282]],[[1274,284],[1281,278],[1286,280],[1294,276]],
+    [[1257,308],[1271,302],[1262,300],[1264,303],[1293,291]],
+    [[1274,331],[1265,335],[1254,337],[1251,333],[1256,329],[1316,303],[1324,302]],
+    [[1259,350],[1256,357],[1260,363],[1264,360],[1262,357],[1255,358]]
+  ])
+  grid(24,6,faded,(u,v)=>{
+    const x=1237+109*u+6*(1-v)
+    const y=260-27*u+42*v+2.6*Math.sin(13*u)+1.35*Math.cos(51*u)
+    return pt(x,y,-86)
+  },false)
+  for(const path of [
+    [[1264,289],[1274,281],[1286,279]],[[1258,289],[1260,285],[1266,283]],
+    [[1266,262],[1283,252],[1300,246],[1328,232]],[[1270,257],[1279,258],[1299,248]]
+  ])writing(path.map(([x,y])=>[x,y,-82]),.89)
+  line([[1252,209,-84],[1271,199,-84],[1278,201,-84],[1291,195,-84],[1326,183,-84],[1353,166,-84]],3.8,ink('#74748a'))
+  line([[1241,214,-80],[1257,204,-80],[1274,196,-80],[1282,192,-80],[1292,192,-80],[1338,170,-80],[1357,167,-80]],1.03)
+  line([[1223,372,-81],[1229,329,-81],[1235,305,-81],[1235,286,-81],[1243,267,-81]],1.19)
+  notice(-102,[[1327,381,1386,371],[1321,393,1387,388],[1315,402,1381,403],
+    [1308,412,1372,417],[1319,416,1364,420]],placard,[])
+  notice(-103,[[1272,468,1374,441],[1270,485,1379,472],[1263,504,1372,498],
+    [1265,541,1369,534],[1261,573,1366,556]],placard,[
+    [[1273,480],[1277,485],[1298,484],[1317,482],[1331,479],[1348,478]],
+    [[1377,465],[1370,455],[1368,443],[1376,450],[1384,469]]
+  ])
+  line([[1263,568,-99],[1279,563,-99],[1291,560,-99],[1297,562,-99],[1307,557,-99],
+    [1322,556,-99],[1335,554,-99],[1353,554,-99],[1366,550,-99]],5.9,ink('#837988'))
+  line([[1259,574,-96],[1294,571,-96],[1313,567,-96],[1336,560,-96],[1368,554,-96]],1.61)
+  function clip(x,y,w,h,tilt) {
+    const m=set('#bd6335','#883831',.31)
+    solids.beam(pt(x,y,-117),pt(x,y,-84),w*.54,steel)
+    solids.beam(pt(x,y,-100),pt(x+tilt,y+h-6,-91),w*.46,amber)
+    panel([[x-w,y,-81],[x+w,y-4,-81],[x+w+tilt,y+h-6,-81],[x+tilt,y+h,-81]],m,6,1.12)
+    panel([[x-w,y,-79],[x,y+3,-79],[x+tilt,y+h,-79],[x+tilt-6,y+h-9,-79]],cider,5,.87)
+    line([[x-w,y,-76],[x+2,y+4,-76],[x+tilt+1,y+h-5,-76]],.95)
+    line([[x-w*.77,y+4,-75],[x-w*.19,y+h*.66,-75],[x+tilt,y+h-2,-75]],1.14,sepia)
   }
-  for (const [x,y,z,dx,dy,dz] of [[742,383,-1431,1209,197,-121],[759,542,-1462,1215,408,-97]]) {
-    panel([[x,y,z],[dx,dy,dz],[dx,dy+7,dz],[x,y+4,z]],cork,8,1.13)
-    for(let i=0;i<5;i++) {
-      const u=i*.218
-      box(lerp(x,dx,u),lerp(y,dy,u)+17,lerp(z,dz,u)+6,5,38,6,gold)
-    }
+  clip(1357,358,10,30,2)
+  clip(1319,418,7,45,3)
+  ball(1337,471,-96,4,6,3,amber,.55)
+  line([[1331,478,-93],[1337,468,-93],[1342,467,-93],[1340,474,-93],[1336,474,-93]],1)
+  panel([[1421,-52,-86],[1549,-27,-86],[1520,286,-86],[1377,253,-86]],cider,31,1.32)
+  panel([[1427,-52,-81],[1549,-27,-81],[1520,280,-81],[1384,246,-81]],slate,4,1.03)
+  const redInk=ink('#ab3331')
+  for(const [x,y,w,h] of [[1438,66,32,15],[1413,118,45,34],[1417,163,45,43],[1415,217,35,34]]){
+    const glyph=(points,r=1.1,m=pen)=>writing(points.map(([u,v])=>[x+u*w,y+v*h,-76]),r,m)
+    glyph([[0,.45],[.38,.22],[.66,.11],[.08,.75],[.49,.57],[.92,.48]],2.57,redInk)
+    glyph([[.13,.93],[.37,.29],[.53,0],[.38,.57],[.24,.58],[.08,.69],[.52,.55],[.84,.32]])
+    glyph([[.47,.96],[.87,.54],[.78,.49],[.65,.68],[.92,.18],[1,.29]],1.85,redInk)
+    glyph([[.64,.89],[.83,.39],[.74,.64],[1,.32],[.79,.72],[.62,.76],[.69,.48]])
   }
+  writing([[1434,51,-76],[1437,24,-76],[1451,10,-76],[1440,36,-76],[1454,16,-76],[1447,35,-76],[1461,31,-76]],1.21)
+  line([[1389,245,-73],[1400,242,-73],[1417,253,-73],[1439,259,-73],[1463,262,-73]],1.08)
+  line([[1381,245,-78],[1392,141,-78],[1412,49,-78],[1420,-9,-78]],1.8,silver)
 
-  // Handbills behind the bottles; a few unpainted slips of paper.
-  panel([[1238,-77,-123],[1670,-430,-121],[1670,888,-121],[1227,799,-123]],walnut,65,1.15)
-  poster(1217,89,184,169,-101,marine,-.56,7,ink('#181934'))
-  poster(1260,128,95,110,-96,marine,-.46,5)
-  poster(1179,338,97,142,-96,paper,-.44,6)
-  poster(1242,218,106,159,-85,porcelain,-.46,7)
-  poster(1262,460,117,111,-81,paper,-.22,4)
-  poster(1412,-53,116,306,-70,slate,.36,8,ink('#442a37'))
-  panel([[1284,478,-61],[1373,460,-61],[1362,542,-61],[1272,555,-61]],reserve,3,1.01)
-  line([[1279,564,-54],[1308,558,-54],[1368,545,-54]],1.67)
-  for(let i=0;i<4;i++) {
-    const x=1431+4*i,y=21+i*55
-    writing([[x,y+12,-64],[x+14,y,-64],[x+18,y+13,-64],[x+30,y+4,-64],[x+13,y+25,-64],[x+57,y+8,-64]],2.7,ink('#a13639'))
-  }
-  panel([[1318,377,-67],[1382,354,-67],[1397,411,-67],[1305,424,-67]],porcelain,2,1.06)
-  line([[1268,568,-52],[1303,563,-52],[1334,557,-52],[1351,555,-52]],5.42,ink('#766973'))
-  line([[1253,213,-75],[1289,201,-74],[1322,185,-74],[1346,176,-74]],3.1,ink('#77788c'))
-  line([[1248,224,-73],[1254,208,-73],[1267,206,-73],[1280,193,-73]],1.18)
-  line([[1397,217,-43],[1432,224,-43],[1506,241,-43]],3.05,ink('#9f684b'))
-  box(1359,369,-59,15,33,5,cider,.16)
-  box(1324,437,-56,10,39,4,cider,.19)
-
-  // Polished brass, porcelain handles and the drip tray.
-  const pipe=(rows,m=gold)=>stroke(rows,m,16,3)
-  bottle(70,674,102,60,195,teal,paper,vermilion,1)
-  bottle(173,669,128,46,134,amber,porcelain,night,2)
-  lathe([[457,130,163,160,20],[471,119,169,160,25],[501,115,167,160,25],[523,111,165,160,26],
-    [526,103,173,160,34],[544,102,170,160,34],[552,115,161,160,22],[633,110,156,160,22],[654,103,162,160,31],[670,101,164,160,31]],gold,32,1)
-  lathe([[520,108,171,160,32],[526,100,174,160,36],[532,103,174,160,36]],cork,22,1)
-  pipe([[104,451,163,2],[114,452,163,21],[144,449,163,28],[174,447,163,26],[190,450,163,20],[210,451,163,14],[220,451,163,2]])
-  pipe([[185,453,160,11],[221,450,163,12],[263,452,164,9],[277,451,166,7],[281,451,166,1]])
-  ball(155,445,185,20,23,15,cider)
-  line([[119,473,202],[162,476,202],[186,472,202],[187,432,202],[178,424,202]],1.18)
-  line([[207,435,195],[211,443,196],[208,467,195]],1.13)
-  line([[114,431,191],[108,440,195],[108,456,194],[115,470,194]],3.1,white)
-  line([[124,466,202],[117,451,202],[123,433,202],[143,423,202]],1.76)
-  line([[138,433,205],[147,427,206],[162,428,206],[169,437,206]],3.69,white)
-  line([[142,443,205],[151,451,206],[167,447,206],[173,437,206]],1.67,sepia)
-  line([[130,486,193],[124,493,193],[122,514,193]],2.4,lamp)
-  line([[126,528,198],[144,533,198],[160,534,198]],.84,sepia)
-  line([[116,475,190],[116,503,190],[112,519,190],[124,522,190],[150,521,190],[164,524,190]],1.24)
-  line([[113,519,191],[131,516,191],[146,520,191],[162,517,191]],.91,sepia)
-  line([[126,478,191],[125,496,191],[122,518,191]],1.18,sepia)
-  line([[131,463,201],[151,469,203],[180,466,201],[187,461,201]],1.15)
-  line([[141,425,205],[135,434,205],[136,440,205],[141,450,205],[154,454,205],[170,449,205]],1.22,sepia)
-  line([[186,433,199],[203,438,199],[206,456,199],[203,465,199],[184,469,199]],1.28,sepia)
-  line([[185,455,199],[204,456,199],[209,451,199]],1.05)
-  line([[211,438,199],[223,447,199],[231,450,199],[249,451,199],[266,449,199]],1.02,sepia)
-  for (const [x,y,z] of [[237,385,163],[271,347,162]]) {
-    pipe([[x-19,451,z,8],[x-17,466,z,10],[x-9,481,z,8],[x,497,z,6],[x+3,502,z,1]])
-    pipe([[x-3,454,z,6],[x-3,440,z,7],[x-4,y+24,z,5],[x,y+5,z,4]])
-    pipe([[x-4,440,z+4,5],[x-4,433,z+4,8],[x-3,y+32,z+4,7],[x,y+8,z+4,9],[x+1,y,z+4,2]],cider)
-    line([[x+3,y+2,z+17],[x-2,y+6,z+17],[x-5,y+21,z+17],[x-4,y+31,z+17]],3.6,white)
-    line([[x-8,433,z+16],[x-4,435,z+16],[x+2,434,z+16]],1.7,white)
-    line([[x-17,467,z+13],[x-12,477,z+13],[x+3,499,z+13]],1.51,topaz)
-    line([[x-19,457,z+14],[x-9,464,z+14],[x-4,480,z+14],[x+4,493,z+14]],.98,sepia)
-  }
-  // Napkin caddy and cash drawer. Loose paper corners catch the light.
-  panel([[29,574,205],[48,542,205],[87,553,205],[58,674,205]],porcelain,23,1.28)
-  panel([[80,559,209],[104,551,209],[119,620,209],[73,610,209]],reserve,10,1.16)
-  box(35,641,196,54,63,37,steel)
-  box(18,628,219,5,74,7,vermilion,.39)
-  box(26,626,221,4,64,8,vermilion,.27)
-  line([[6,661,247],[13,654,247],[21,656,247],[29,648,247]],1.27)
-  panel([[120,671,239],[129,577,239],[251,582,239],[284,669,239]],slate,85,1.47)
-  panel([[131,671,247],[151,623,247],[260,618,247],[280,666,247]],porcelain,37,1.15)
-  panel([[150,631,255],[234,631,255],[231,657,255],[145,655,255]],paper,12,1.08)
-  panel([[183,620,257],[245,581,257],[252,584,257],[190,622,257]],porcelain,8,1.04)
-  line([[138,651,262],[152,649,262],[183,654,262],[230,654,262]],1.06)
-  line([[187,611,263],[218,594,263],[245,582,263]],1.18)
-  line([[141,586,255],[159,584,255],[203,588,255],[227,586,255]],.99,sepia)
-  line([[197,611,255],[196,593,255],[203,590,255],[232,591,255]],1.12)
-  line([[249,583,266],[254,587,266],[251,627,266],[263,626,266],[265,605,266]],1.13)
-  line([[151,636,266],[156,634,266],[160,641,266]],1.01,sepia)
-  line([[46,560,246],[40,593,246],[42,613,246],[36,672,246]],1.28)
-  line([[59,556,246],[78,563,246],[79,572,246],[74,575,246],[73,592,246]],1.11,sepia)
-  line([[128,667,259],[168,664,259],[203,665,259],[238,661,259],[287,666,259]],1.19)
-  for(let i=0;i<5;i++) box(267+i*6,637,239-i,5,51-i*4,4,i%2?paper:slate,-.09-.035*i)
-  // Orange slice and coupe.
-  ball(321,588,221,22,19,6,cork,.53)
-  ball(322,589,227,18,16,4,porcelain,.53)
-  for (const t of [-2.7,-1.97,-1.27,-.6,.17,.94,1.62,2.37]) {
-    line([[322,589,233],[322+8*Math.cos(t),589+7*Math.sin(t),233],[322+17*Math.cos(t),589+15*Math.sin(t),233]],.97,topaz)
-  }
-  ball(351,667,259,22,3,18,steel)
-  pipe([[350,667,263,4],[350,654,263,2.1],[350,632,263,2.7],[350,625,263,6]],crystal)
-  // Treat the liquid, ice, straw and highlights as painted facets of the
-  // same turned vessel. Sample its surface at every stroke subdivision.
-  function glassWall(rows){
-    const point=(x,y,d=2)=>[x,y,contour(rows,x,y)+d]
-    function highlight(path,r=1.04,m=pen,d=2){
-      const count=(path.length-1)*6
-      line(Array.from({length:count+1},(_,i)=>point(...sample(path,i/6),d)),r,m)
-    }
-    function facet([a,b,c,d],m){
-      grid(12,6,m,(u,v)=>{
-        const coord=j=>lerp(lerp(a[j],b[j],u),lerp(d[j],c[j],u),v)
-        return pt(...point(coord(0),coord(1),1.05))
-      },false)
-      highlight([a,b,c,d,a],.91,sepia)
-    }
-    const [,left,right,z,depth]=rows[0]
-    const center=(left+right)*.5
-    const lip=t=>[center+.5*(right-left)*Math.cos(t),rows[0][0]+2.6*Math.sin(t),z+depth*Math.sin(t)]
-    line(Array.from({length:49},(_,i)=>lip(i*pi/24)),1.06)
-    line(Array.from({length:21},(_,i)=>lip(1.7+i*.052)),1.13,silver)
-    return {point,highlight,facet}
-  }
-  const coupe=[[589,316,387,259,35],[596,317,388,259,35],[600,321,384,259,31],
-    [615,334,370,259,18],[627,345,359,259,7],[634,351,352,259,1]]
-  lathe(coupe.slice(0,3),crystal,32,1)
-  lathe(coupe.slice(2,5),cider,32,1)
-  lathe(coupe.slice(4),crystal,32,1)
-  const bowl=glassWall(coupe)
-  bowl.highlight([[323,593],[331,604],[343,617],[352,615],[359,621]],1.23,white)
-  bowl.highlight([[327,603],[342,604],[347,603],[363,605],[380,602]],1.04,sepia)
-  bowl.highlight([[343,610],[354,612],[361,619]],1.97,lamp)
-  bowl.highlight([[319,596],[332,600],[357,598],[381,597]],1.55,ink('#84a56f'))
-  bowl.highlight([[321,593],[340,613],[352,627]],1.12)
-  ball(373,595,284,8,8,6,vermilion)
-  line([[372,595,291],[375,589,291],[381,586,290]],.98)
-  line([[372,598,291],[369,594,291],[371,591,291]],1.65,white)
-  line([[350,656,269],[350,666,269],[366,667,269]],1.41,white)
-
-  const tumbler=[[543,399,487,293,42],[550,399,487,293,42],[587,404,482,293,37],
-    [612,407,478,293,34],[645,410,475,293,31],[663,411,473,293,30],[670,412,471,293,29]]
-  lathe(tumbler.slice(0,3),steel,36,1)
-  lathe(tumbler.slice(2,4),set('#d58a60','#a3604a',.47),36,1)
-  lathe(tumbler.slice(3,6),set('#ab6042','#733932',.28),36,1)
-  lathe(tumbler.slice(5),steel,36,1)
-  const {point:glassPoint,highlight,facet}=glassWall(tumbler)
-  highlight([[434,546],[431,559],[436,583]],1.25,midnight)
-  highlight([[468,546],[463,575],[456,590],[452,593]],1.16,midnight)
-  highlight([[458,584],[457,572],[465,562],[467,546]],.95,sky)
-  highlight([[484,547],[481,559],[479,584]],2.13,silver)
-  highlight([[414,594],[420,604],[421,613],[423,656]],5.75,amber)
-  highlight([[463,605],[466,624],[466,647],[463,663]],5.82,sky)
-  highlight([[469,604],[472,622],[468,663]],1.09,midnight)
-  highlight([[437,610],[445,623],[454,624],[464,621]],.92,sepia)
-  highlight([[449,634],[458,641],[457,656]],1.08,sepia)
-  facet([[419,592],[442,585],[445,607],[426,613]],paper)
-  facet([[446,587],[472,593],[468,609],[441,604]],slate)
-  facet([[456,606],[472,602],[464,621],[451,615]],porcelain)
-  highlight([[406,589],[426,583],[453,585],[480,588]],1.06)
-  highlight([[403,549],[409,584],[415,658]],2.56,silver)
-  highlight([[474,547],[475,564],[472,586]],2.76,white)
-  highlight([[417,598],[420,608],[421,647]],2.37,white)
-  highlight([[465,609],[466,634],[461,662]],2.78,silver)
-  highlight([[417,665],[446,666],[469,665]],1.8,white)
-  highlight([[405,592],[415,602],[418,615],[434,613],[448,615],[453,606]],1.12)
-  highlight([[463,618],[466,606],[470,601],[474,614],[472,628]],1.18)
-  highlight([[425,610],[430,602],[438,602],[444,607]],2.06,white)
-  highlight([[412,662],[426,664],[444,663],[464,665],[472,663]],1.03,sepia)
-  pipe([[376,520,322,2.1],[394,514,324,2.8],[408,510,326,3],[413,517,328,2.9],
-    ...[[419,550,2.7],[425,584,2.6],[435,616,2.3],[440,653,1.8]].map(([x,y,r])=>[...glassPoint(x,y,3.6),r])],vermilion)
-  line([[377,519,325],[404,510,329],[411,512,331],[417,544,336]],.98,ink('#fa7361'))
-  // Tumblers, overturned goblets and the large foreground bottle.
-  function goblet(x,y,z,w,h) {
-    const row=(u,v)=>[y-h+h*u,x-w*v,x+w*v,z,w*v]
-    lathe([row(0,.4),row(.035,.48),row(.074,.38),row(.119,.082),row(.48,.057),row(.551,.196),row(.614,.359),row(.75,.488),row(1,.499)],bottleBlue,20,1)
-    const brush=(points,r,m)=>line(points.map(([u,v])=>[x+w*u,y-h+h*v,z+w*.52]),r,m)
-    brush([[-.49,.036],[-.31,-.007],[.12,-.017],[.4,0],[.5,.05],[.29,.093],[-.21,.084],[-.43,.06]],1.08,midnight)
-    brush([[-.23,.063],[-.046,.12],[-.083,.45],[-.31,.61],[-.45,.82],[-.42,.99]],.95,sunken)
-    brush([[.25,.07],[.071,.14],[.05,.48],[.33,.63],[.47,.85]],.98)
-    brush([[-.34,.71],[-.13,.59],[.08,.61],[.21,.69]],2.82,silver)
-    brush([[-.39,.83],[-.18,.85],[-.06,.91],[.17,.87]],3.14,sky)
-    line([[x-w*.32,y-h*.98,z+w*.51],[x-w*.44,y-h*.937,z+w*.51],[x-w*.05,y-h*.894,z+w*.51],[x+w*.12,y-h*.903,z+w*.51]],1.77,silver)
-    line([[x-3,y-h*.89,z+w*.49],[x-4,y-h*.527,z+w*.49],[x-w*.27,y-h*.409,z+w*.49]],1.9,white)
-    line([[x+w*.31,y-h*.38,z+w*.5],[x+w*.41,y-h*.28,z+w*.5],[x+w*.425,y-h*.11,z+w*.5]],1.76,silver)
-    line([[x-w*.38,y-h*.05,z+w*.51],[x-w*.16,y-h*.02,z+w*.51],[x+w*.35,y-h*.032,z+w*.51]],1.55,white)
-  }
-  goblet(1085,666,-7,71,136)
-  goblet(1044,666,25,40,60)
-  goblet(1101,666,45,56,79)
-  goblet(1005,666,7,34,37)
+  const pinboard=finishPart('Pinned orders')
+  sideBottles(tools)
+  beerEngine(tools)
+  register(tools)
+  sideService(tools)
+  const highball=barDrinks(tools)
   // The foreground bottle is painted around the glass. An irregular
   // arched label and its two green bands turn with the body on orbit.
   function houseBottle(){
     const z=236
+    // The long shoulder is slightly off-axis. The two steps in the
+    // stopper and recessed punt under the base are part of the profile.
     const profile=[
-      [293,1181,.1],[294,1181,14],[299,1181,17],[304,1181,16],
-      [357,1179,15],[369,1178,17],[374,1178,15],[415,1176,18],
-      [425,1176,21],[447,1174,43],[464,1173,54],[478,1173,58],
-      [512,1173,59],[581,1172,57],[644,1171,56],[658,1171,54],
-      [663,1171,49],[665,1171,.1]
+      [293,1181,11],[294,1181,14],[297,1181,17.1],[300,1181,17.3],[303,1181,15.6],
+      [310,1180,15.3],[315,1180,16],[317,1180,15.3],[351,1179,15.1],
+      [355,1179,16.5],[357,1179,15.5],[364,1179,16.4],[368,1178,17.3],
+      [370,1178,16.8],[374,1178,15.3],[379,1178,14.7],[412,1176,17],
+      [418,1176,18],[423,1176,20.5],[431,1176,27],[446,1174,41],
+      [455,1173,49],[464,1173,54],[478,1173,57],[488,1173,57.4],[511,1173,57.5],
+      [574,1172,56.2],[640,1171,55.3,.26],[655,1171,55,.56],[664,1171,53,.91],
+      [669,1171,48,1],[670,1171,45,1]
     ]
-    function glassPoint(y,a,d=0){
-      let j=1
-      while(j<profile.length-1&&profile[j][0]<y)j++
-      const [u,x,r]=profile[j-1],[v,X,R]=profile[j],t=(y-u)/(v-u)
-      const radius=lerp(r,R,t)+d
-      return [lerp(x,X,t)+radius*Math.sin(a),y,z+.89*radius*Math.cos(a)]
+    const bottle=solids.vessel(z,profile,52)
+    const amberGlass=set('#bc7045','#78402c',.21)
+    const foil=set('#3b724e','#20402e',.25)
+    const faceAngle=-Math.atan((1173-728)/D)
+    const A=a=>a+faceAngle
+    bottle.skin(foil,293,370)
+    bottle.disk(foil,293,0,.71)
+    bottle.skin(crystal,370,527)
+    bottle.skin(amberGlass,527,670)
+    bottle.disk(amberGlass,670,0,6.5)
+    bottle.ring(steel,669,.42,.73)
+    for(const y of [296,304,315,356,361,366,372]){
+      bottle.ring(y===296||y===366?sky:midnight,y,.39,.92,1.12,5.03)
     }
-    const shell=(lo,hi,m)=>{
-      grid(48,hi-lo,m,(u,v)=>pt(...glassPoint(profile[Math.round(lerp(lo,hi,v))][0],2*pi*u)))
-    }
-    shell(0,5,green)
-    shell(5,12,crystal)
-    shell(12,17,amber)
     function wash(rows,m,d){
-      grid(28,4*(rows.length-1),m,(u,v)=>{
-        const [y,a,b]=sample(rows,v*(rows.length-1))
-        return pt(...glassPoint(y,lerp(a,b,u),d))
-      },false)
+      bottle.wash(m,rows.map(([y,a,b])=>[y,A(a),A(b)]),d,Math.max(6,Math.ceil(Math.abs(rows[1][1]-rows[1][2])*9)))
     }
-    function trace(rows,width=1.1,m=pen,draw=line){
-      const path=[]
-      for(let i=0;i<=(rows.length-1)*6;i++){
-        const [y,a]=sample(rows,i/6)
-        path.push(glassPoint(y,a,3.25))
-      }
-      draw(path,width,m)
+    function trace(rows,width=1.1,m=pen){
+      bottle.trace(m,rows.map(([y,a])=>[A(a),y]),width,2.84)
     }
+    // The back strip, wet edge and seam wrap around the shoulder.
+    // The label's two corners are hand cut, with a narrow folded lap.
+    wash([[307,1.98,2.33],[334,1.86,2.08],[362,1.96,2.26]],teal,.58)
+    wash([[373,2.45,3.5],[412,2.48,3.31],[436,2.21,2.9],[466,1.94,2.47],
+      [509,1.97,2.38],[534,2.26,2.34]],steel,.67)
+    wash([[369,-2.31,-1.88],[407,-2.36,-1.95],[434,-2.5,-2.23],[464,-2.46,-2.11],
+      [500,-2.53,-1.9],[636,-2.22,-1.81],[659,-2.09,-1.98]],porcelain,.71)
+    wash([[506,2.37,3.82],[511,2.28,3.92],[585,2.24,3.94],[614,2.29,3.92],[617,2.38,3.84]],paper,1.21)
+    wash([[513,2.35,3.84],[519,2.35,3.87],[523,2.39,3.85]],green,1.56)
+    for(const [i,h] of [532,538,545,558,573,583,588,598].entries()){
+      trace([[h,2.43],[h-.2,2.63],[h-.8,3.09],[h,3.75-.27*(i%3)]],i===3?1.63:.8,sepia)
+    }
+    trace([[513,3.9],[510,2.78],[511,2.33],[552,2.27],[609,2.31],[615,2.42],[615,3.81]],1.06)
+    trace([[375,2.67],[419,2.48],[447,2.16],[467,2.1],[503,2.02]],1.82,silver)
+    trace([[391,-2.12],[418,-2.27],[430,-2.24],[455,-2.34],[474,-2.12]],1.47,white)
+    trace([[571,1.97],[617,1.94],[649,2.04],[657,2.19],[658,2.39]],1.34,lamp)
+    trace([[627,2.17],[644,2.28],[647,2.97],[642,4.26]],1.06,sepia)
     wash([[307,-1.52,-.37],[346,-1.5,-.43],[373,-1.48,-.31],[409,-1.51,-.45],[424,-1.53,-.67],[452,-1.54,-1.36]],steel,.8)
     wash([[367,.56,1.5],[410,.6,1.52],[428,.65,1.55],[474,.84,1.57],[532,.75,1.5],[645,.96,1.53],[659,1,1.2]],porcelain,.86)
     wash([[426,-1.5,-1.1],[450,-1.58,-.6],[478,-1.6,-.24],[531,-1.52,-.73],[600,-1.54,-1.17],[645,-1.43,-1.25]],walnut,.88)
-    wash([[513,.8,1.27],[543,.75,1.2],[595,.7,1.17],[656,.8,1.11]],gold,1.19)
+    wash([[529,.84,1.27],[543,.75,1.2],[595,.7,1.17],[656,.8,1.11]],gold,1.19)
+    wash([[512,-1.57,1.27],[529,-1.57,1.35],[537,-1.42,1.26],[542,-1.29,1.12]],crystal,1.35)
+    wash([[354,-1.25,-.88],[394,-1.3,-.86],[420,-1.31,-1.15],[431,-1.22,-1.17]],porcelain,1.36)
+    wash([[427,-.43,.1],[441,-.42,.19],[451,-.33,.41],[466,-.36,.35],[498,-.66,.56]],steel,1.48)
+    wash([[543,-1.46,-1.09],[584,-1.45,-1.19],[619,-1.41,-1.01],[656,-1.19,-.93]],porcelain,1.51)
     wash([[467,-.28,-.24],[471,-.61,.21],[482,-.87,.5],[501,-.96,.56],[536,-1,.55],[541,-.86,.43]],paper,1.72)
-    wash([[484,-.63,.47],[493,-.58,.49],[501,-.49,.43],[514,.16,.5],[526,.32,.46]],slate,1.9)
+    wash([[472,-.49,-.19],[483,-.8,.37],[490,-.71,.48],[495,-.23,.49],[501,-.1,.49],[507,.08,.54],[514,.24,.5],[526,.32,.46]],slate,1.9)
+    wash([[486,-.91,-.71],[499,-.98,-.78],[508,-.94,-.62],[517,-.98,-.83],[536,-.96,-.66]],bottleBlue,2.03)
     wash([[537,-1.07,.56],[548,-1.17,.54],[571,-1.15,.49],[577,-.93,.45]],green,2.1)
     wash([[593,-1.06,.46],[607,-1.08,.53],[625,-1,.44]],green,2.1)
     for(const y of [295,301,315,323,355,361,366,371,419]){
@@ -507,7 +392,31 @@ export function barStage(scene){
     for(const y of [538,578,593,607,626,643]){
       trace([[y-2,-1.08],[y,-.69],[y-1,-.15],[y+1,.51]],1.06)
     }
-    trace([[554,-.71],[556,-.51],[556,.13]],2.25,white)
+    trace([[554,-.71],[556,-.51],[556,.13]],1.57,sky)
+    trace([[557,-.72],[559,-.49],[558,-.16],[558,.03]],.98)
+    trace([[298,-1.18],[295,-.71],[294,.18],[295,.84],[302,.86]],1.12,silver)
+    trace([[302,-1.53],[312,-1.21],[314,-.74],[310,-.51],[311,.25],[315,.82],[321,.71]],1.23)
+    trace([[325,-1.05],[322,-.56],[325,.13],[324,.9],[341,.94],[351,.73]],1.18)
+    trace([[355,-1.36],[352,-.94],[354,-.41],[355,.48],[358,.89]],1.22)
+    trace([[361,-1.16],[359,-.1],[362,.74],[365,.59],[368,-.22],[371,-.66],[376,-.72]],1.04)
+    trace([[375,-.74],[409,-.61],[416,-.72],[418,-.34],[419,.11],[416,.37]],1.2)
+    trace([[425,-.63],[423,-.44],[424,.03],[427,.49],[433,.58]],1.17)
+    trace([[422,.99],[449,.88],[477,.95],[514,.97],[535,.91],[546,.84]],1.2)
+    trace([[448,-.89],[457,-.94],[461,-.83],[470,-.72],[476,-.88]],2.52,silver)
+    trace([[444,-1.14],[459,-1.17],[470,-1.12],[474,-.95],[479,-.93]],1.02)
+    trace([[430,-1.52],[452,-1.33],[476,-1.28],[504,-1.36],[543,-1.25],[584,-1.33],[644,-1.32],[660,-1.14]],1.39,midnight)
+    trace([[538,.32],[536,.6],[535,.78],[540,1.03],[544,.99],[588,.89],[648,.98],[658,.9]],1.3)
+    trace([[547,-1.25],[564,-1.16],[568,-1.26],[581,-1.18],[596,-1.2],[616,-1.15],[640,-1.09]],1.04)
+    trace([[545,-.76],[546,-.23],[544,-.04],[542,.32],[544,.53]],1.42,silver)
+    trace([[575,-.8],[578,-.44],[576,.26],[575,.42],[581,.44]],1.37,sky)
+    trace([[581,-1.01],[580,-.74],[581,-.39],[581,.24],[584,.54]],1.25,white)
+    trace([[593,-1.07],[597,-.71],[594,-.16],[596,.27],[595,.47]],1.06,silver)
+    trace([[600,-.87],[600,-.46],[602,-.26],[601,.19]],1.16,sunken)
+    trace([[617,-.95],[616,-.68],[616,-.16]],1.06)
+    trace([[631,-1.12],[630,-.77],[628,-.29],[628,.31],[624,.53]],1.28,white)
+    trace([[637,-.51],[634,-.16],[636,.15],[639,.08],[641,-.25]],1.39,sky)
+    trace([[640,-.98],[644,-.83],[642,-.46],[646,-.22],[644,.05],[646,.44]],1.27)
+    trace([[654,-.96],[658,-.78],[657,-.64],[655,-.54],[656,-.34]],1.18,sky)
     trace([[565,-.74],[563,-.51],[562,-.17],[560,.21]],1)
     trace([[643,-.66],[636,-.38],[638,-.17],[637,.19],[642,.28],[644,-.22],[641,-.59]],1.65,white)
     trace([[652,-.94],[652,-.49],[650,.08],[651,.52]],.95,sepia)
@@ -520,33 +429,36 @@ export function barStage(scene){
       [[511,-.41],[531,-.37],[522,-.25],[516,-.21],[527,-.15],[517,-.03],[524,.08]],
       [[517,-.19],[514,.02],[518,.15],[519,.31],[526,.26],[529,.42]],
       [[533,-.3],[530,-.08],[531,.14],[530,.34]]
-    ])trace(path,1.14,sunken,writing)
+    ])trace(path,.95,sunken)
+    for(const path of [
+      [[489,-.88],[488,-.71],[492,-.62],[496,-.65],[505,-.62],[506,-.52]],
+      [[501,-.63],[503,-.78],[509,-.7],[507,-.56],[498,-.55]],
+      [[486,-.42],[493,-.34],[492,-.26],[490,-.21],[495,-.23]],
+      [[500,.01],[497,.14],[499,.26],[503,.19],[507,.26],[508,.17]],
+      [[514,-.86],[516,-.71],[524,-.68],[532,-.81],[527,-.6],[534,-.54]],
+      [[510,-.38],[512,-.25],[512,-.07],[511,.04],[515,.05]],
+      [[528,-.03],[524,.04],[532,.01],[527,.16],[529,.26],[527,.37]]
+    ])trace(path,.83,sepia)
   }
   houseBottle()
-  bottle(1316,670,161,47,68,amber,oak,cork,2)
-  bottle(1349,668,134,37,82,cider,cider,walnut,2)
-  panel([[1392,426,235],[1581,447,235],[1556,673,235],[1343,664,235]],porcelain,54,1.15)
-  line([[1350,660,246],[1363,609,246],[1390,582,246],[1426,565,246]],1.1)
-  line([[1373,657,246],[1377,628,246],[1396,618,246],[1423,617,246],[1451,646,246]],1.08)
-  line([[1390,621,246],[1422,615,246],[1449,628,246]],1.16)
-  // One closed slab. The back edge and front nosing nearly coincide
-  // in this low view of the counter. Extruding the front fascia along
-  // camera Z would put the rear edge through the elbows.
-  const fall=262/D
-  const tilt=-Math.atan(fall)
-  const topAt=z=>408-262*(1-z/D)
-  const depth=470*Math.hypot(1,fall)
-  function slab(y,h,m){
-    const p=new T.Vector3(0,y,0).applyAxisAngle(new T.Vector3(1,0,0),tilt)
-    add(new T.BoxGeometry(2620,h,depth).rotateX(tilt)
-      .translate(728,topAt(241)+p.y,241+p.z),m)
-  }
-  slab(-3,6,edge)
-  slab(-30,48,walnut)
+  condiments(tools)
+  tableCard(tools)
+  finishPart('Counter service')
+  worktop(tools)
   plank([[-710,674,486],[2174,661,486],[2156,677,486],[-703,691,486]],oak,8)
-  panel([[-715,744,411],[2127,733,411],[2130,1401,411],[-723,1401,411]],night,72,1.4)
+  // Reflected wood grain drifts over the underside of the bevel.
+  const grain=(rows,m,z)=>grid(5,(rows.length-1)*5,m,(u,v)=>{
+    const [x,y,b]=sample(rows,v*(rows.length-1))
+    return pt(x,lerp(y,b,u),z)
+  },false)
+  grain([[-120,685,694],[136,686,706],[317,689,697],[568,690,704],[814,684,699],
+    [954,683,717],[1173,687,702],[1458,685,718],[1685,682,711]],set('#33232c','#1c1923',.08,{seamInk:0}),485)
+  grain([[180,733,735],[240,725,733],[317,720,738],[412,721,737],[594,716,735],
+    [779,726,730],[1019,708,736],[1230,721,739],[1538,722,742]],set('#413339','#322329',.07,{seamInk:0}),485)
   line([[-20,675,486],[115,674,486],[291,672,486],[503,672,486],[616,670,486],[733,670,486],[1119,664,486],[1490,662,486]],2.05,silver)
   line([[28,676,487],[182,674,487],[343,673,487],[470,675,487]],.96,white)
+  line([[512,671,488],[566,672,488],[649,672,488],[709,670,488],[787,669,488],[950,669,488],[1020,667,488]],1.13,midnight)
+  line([[987,668,488],[1051,665,488],[1182,666,488],[1331,664,488],[1433,666,488]],1.51,silver)
   line([[386,666,488],[442,670,488],[495,668,488]],1.29,midnight)
   line([[94,684,489],[157,687,489],[273,685,489],[336,687,489]],.91,sepia)
   line([[339,690,488],[351,693,488],[433,691,488],[507,691,488],[575,690,488],[613,687,488]],1.83,silver)
@@ -558,37 +470,37 @@ export function barStage(scene){
   line([[241,705,490],[328,700,490],[410,701,490],[477,700,490],[505,697,490]],1.28,sepia)
   line([[342,692,491],[354,698,491],[354,704,491],[359,706,491]],1.56,sky)
   line([[601,690,491],[615,689,491],[620,681,491],[624,686,491],[635,689,491]],1.27,silver)
+  const gleam=ink('#9d94ac')
+  for(const [path,r,m] of [
+    [[[464,690],[498,693],[520,692],[594,690]],2,sepia],
+    [[[353,701],[349,706],[357,707],[355,711]],1.78,silver],
+    [[[434,692],[454,690],[474,692]],1.66,sepia],
+    [[[470,706],[534,704],[593,698],[612,693]],.89,gleam],
+    [[[178,708],[277,700],[315,700],[341,703]],1.31,sepia],
+    [[[215,729],[317,737],[373,734],[396,740],[494,739],[488,728]],1.12,midnight],
+    [[[471,721],[498,727],[530,726],[575,717]],1.29,pen],
+    [[[219,683],[243,682],[254,686],[299,684]],1.03,gleam],
+    [[[593,697],[625,695],[637,686],[667,686]],1.6,pen],
+    [[[615,687],[620,682],[626,683],[630,689],[621,694]],2.17,ink('#504653')],
+    [[[657,690],[757,685],[814,686],[855,688],[892,687]],1.14,pen],
+    [[[904,687],[957,684],[1056,688],[1131,686]],1.44,gleam],
+    [[[1012,723],[1098,733],[1220,736],[1304,743],[1476,750]],2.1,ink('#605059')],
+    [[[1201,715],[1308,728],[1377,727],[1470,708]],1.11,sepia],
+    [[[1068,687],[1130,684],[1183,688],[1367,683],[1432,685]],1.27,silver]
+  ])line(path.map(([x,y])=>[x,y,492]),r,m)
+  for(let i=0;i<49;i++){
+    const x=321+rng()*1114,y=684+4*rng()+(x<600?3:0)
+    ball(x,y,494,.3+rng()*1.56,.34+rng()*.67,.7,i%3===0?silver:sepia)
+  }
   for(let i=0;i<35;i++) {
     const x=rng()*1500,y=685+rng()*48
     line([[x,y,489],[x+rng()*32+8,y+rng()*2,489],[x+40+rng()*38,y-1,489]],.4+rng()*.76,i%5===0?ink('#a2726d'):sepia)
   }
-  // Stools in front and a tall seat behind the bar.
-  function chair(x,y,z,w) {
-    const P=(a,b,r)=>[x+a*w,y+b*w,z, r*w]
-    stroke([P(-.52,.54,.026),P(-.522,.26,.054),P(-.431,.087,.061),P(-.247,.012,.064),P(.035,.002,.066),
-      P(.27,.029,.061),P(.441,.113,.069),P(.519,.3,.054),P(.504,.56,.044)],cider,22,4)
-    for (const i of [-1,0,1]) stroke([P(i*.223,.02,.025),P(i*.234,.172,.051),P(i*.222,.519,.043),P(i*.219,.62,.031)],cider,14,3)
-    const Z=z+w*.067
-    const draw=(p,width,m)=>line(p.map(([a,b])=>[x+w*a,y+w*b,Z]),width,m)
-    draw([[-.519,.223],[-.436,.067],[-.274,-.013],[-.086,-.051],[.107,-.053],[.2,-.035]],3.86,silver)
-    draw([[.21,-.03],[.344,.011],[.432,.067],[.493,.141],[.53,.234]],3.33,white)
-    draw([[-.48,.19],[-.375,.091],[-.18,.069],[.04,.061],[.271,.091],[.421,.154]],1.32,sepia)
-    draw([[-.272,.078],[-.265,.143],[-.27,.25]],1.28)
-    draw([[.175,.068],[.18,.152],[.166,.233]],1.06)
-    draw([[.389,.021],[.462,.077],[.497,.142]],1.1,sepia)
-  }
-  chair(41,747,707,381)
-  chair(732,759,672,452)
-  ball(932,1022,-144,189,40,184,walnut)
-  box(931,1174,-153,42,280,56,steel)
-  ball(930,1315,-151,145,17,166,steel)
-  for(const [material,parts] of batches){
-    const mesh=new T.Mesh(batchSurfaces(parts),material)
-    mesh.name='Interior / '+material.name
-    scene.add(mesh)
-    for(const g of parts)g.dispose()
-  }
-  batches.clear()
+  finishPart('Counter')
+  chairs(tools)
+  finishPart('Seating')
+  floor(tools)
+  const flooring=finishPart('Floor')
   const bubble = new T.SphereGeometry(1,8,6)
   const bubbles = Array.from({length:8},()=>{
     const bead = new T.Mesh(bubble,lamp)
@@ -596,10 +508,19 @@ export function barStage(scene){
     scene.add(bead)
     return bead
   })
-  return t=>{
+  return (t,camera)=>{
+    // Looking through a wall from outside the room is an architectural
+    // cutaway. All furniture, props and the character retain true depth.
+    const {z}=camera.position
+    sideCutaways(camera.position)
+    overhead.visible=underCeiling(camera.position)
+    rackUnit.visible=seeShelves(camera.position)
+    pinboard.visible=z> -115
+    service.visible=z> -2010
+    flooring.visible=camera.position.y> -555
     for(let i=0;i<bubbles.length;i++){
       const phase=(t*(.23+.07*(i%3))+.1761*i)%1
-      bubbles[i].position.copy(pt(...glassPoint(421+((i*11)%39)+Math.sin(i+t*3),654-62*phase,3)))
+      bubbles[i].position.copy(highball.chart(421+((i*11)%39)+Math.sin(i+t*3),654-62*phase,1.9))
       bubbles[i].scale.setScalar((.65+.26*(i%4))*Math.sin(phase*pi))
     }
   }

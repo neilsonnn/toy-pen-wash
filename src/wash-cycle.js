@@ -1,10 +1,26 @@
 export const timelineFps = 24
-export const defaultRedraw = 12
+export const defaultRedraw = 24
+export const defaultInkRedraw = 2
+
+// Snap once at the 24 fps boundary, including after a seek or loop.
+export const frameAt = seconds => Math.floor(seconds * timelineFps + 1e-8)
 
 // Count whole timeline frames per drawing. A zero hold freezes the current
 // exposure while the animation, camera and physics continue to run.
 export function washExposure(seconds, hold = defaultRedraw, previous = 0) {
-  return hold ? Math.floor(seconds * timelineFps / hold + 1e-8) : previous
+  return hold ? Math.floor(frameAt(seconds) / hold) : previous
+}
+
+// A fresh sheet gets the same seed regardless of the motion cadence.
+// Reserve enough seeds for twos and count local drawings within the
+// sheet, so threes can rejoin at the next full repaint.
+export function washTiming(seconds, hold = defaultRedraw, repaintMotion = true, previous, motionFrames = 2) {
+  if (!hold && previous) return previous
+  const cel = washExposure(seconds, hold)
+  const base = cel * hold / 2
+  const localFrame = frameAt(seconds) - cel * hold
+  const motion = hold && repaintMotion ? base + Math.floor(localFrame / motionFrames) : base
+  return { cel, base, motion }
 }
 
 export async function createWashCycle(device, code, bind) {
@@ -29,9 +45,8 @@ export async function createWashCycle(device, code, bind) {
     return { buffer, group, texture, surface: bind(view) }
   }
 
-  // Retain one exact texture per distinct visible exposure. All moving
-  // objects can share today's paint and the static set shares exposure 0.
-  // A frozen object pins its tile until its next change, even after a rewind.
+  // Only keep visible deposits. Stopped meshes release their last moving
+  // tile at the next full repaint, even if the camera never moves.
   const tiles = new Map()
   const seed = new Uint32Array(2)
   function prepare(encoder, needed, stamp=0) {
@@ -52,7 +67,7 @@ export async function createWashCycle(device, code, bind) {
       seed[0] = exposure
       device.queue.writeBuffer(tile.buffer, 0, seed)
       if (!pass) {
-        pass = encoder.beginComputePass({ label: 'Redraw moving washes' })
+        pass = encoder.beginComputePass({ label: 'Redraw watercolor' })
         pass.setPipeline(pipeline)
       }
       pass.setBindGroup(0, tile.group)

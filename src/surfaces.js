@@ -4,7 +4,11 @@ import { Vector3 } from 'three'
 // Only a stroke generator knows which rings are ink. The same material
 // can also paint a pupil, a solid shape or a glyph in this very batch.
 // A UV seam adds a copy of vertex zero to the end of each ring.
-export function markStroke(g,material,sides,{seam=false,start=0,count=g.attributes.position.count}={}){
+// For a contour accent only, supply surfaceNormals with one unit normal
+// per ring in final bind space, taken from the skin beneath the nib. The
+// shader then lifts this stroke as the surface turns toward the viewer.
+// Leave it out on seams, creases, lashes and other permanent pen marks.
+export function markStroke(g,material,sides,{seam=false,start=0,count=g.attributes.position.count,surfaceNormals}={}){
   const ink=material.userData.pigment
   if(ink?.[15]===1 && Math.max(ink[0],ink[1],ink[2])<.6){
     const step=sides+Number(seam)
@@ -12,7 +16,14 @@ export function markStroke(g,material,sides,{seam=false,start=0,count=g.attribut
       throw new RangeError('A pen stroke needs complete rings inside the geometry')
     }
     const rings=g.userData.strokeRings??=[]
-    rings.push({start,count,sides,step})
+    const ring={start,count,sides,step}
+    if(surfaceNormals){
+      if(surfaceNormals.length!==count/step || !surfaceNormals.every(({x,y,z})=>Math.abs(x*x+y*y+z*z-1)<.001)){
+        throw new RangeError('A contour needs one unit surface normal per ring')
+      }
+      ring.surfaceNormals=surfaceNormals
+    }
+    rings.push(ring)
   }
   return g
 }
@@ -82,7 +93,7 @@ export function batchSurfaces(parts,{joinSeams=false}={}) {
 
 // Reuse the position morph slot. Compute in final bind space *after*
 // any transforms, so the baked offsets and taper survive a width edit.
-export function writeStrokeAxes(g,data,offset,stride){
+export function writeStrokeAxes(g,data,offset,stride,guideOffset){
   const morph=g.morphAttributes.position
   if(morph?.length)return morph.length===1 && g.userData.penMorph===true
   const ranges=g.userData.strokeRings
@@ -91,15 +102,62 @@ export function writeStrokeAxes(g,data,offset,stride){
   const center=new Vector3(),point=new Vector3()
   // Unmarked vertices in a mixed batch must stay fixed for every width.
   for(let i=0;i<p.count;i++)point.fromBufferAttribute(p,i).toArray(data,offset+i*stride)
-  for(const {start,count,sides,step} of ranges){
+  for(const {start,count,sides,step,surfaceNormals} of ranges){
     for(let i=start;i<start+count;i+=step){
       center.set(0,0,0)
       for(let k=0;k<sides;k++)center.add(point.fromBufferAttribute(p,i+k))
       center.divideScalar(sides)
       for(let k=0;k<step;k++)center.toArray(data,offset+(i+k)*stride)
+      if(surfaceNormals&&guideOffset!==undefined){
+        // Ink has no underpainting. Reuse its four pigment channels for
+        // an explicit contour flag and the normal of the supporting skin.
+        const {x,y,z}=surfaceNormals[(i-start)/step]
+        for(let k=0,j=i*stride+guideOffset;k<step;k++,j+=stride){
+          data[j]=-1
+          data[j+1]=x
+          data[j+2]=y
+          data[j+3]=z
+        }
+      }
     }
   }
   return true
+}
+
+// An ink path has no wash. Reuse the piece anchor for the tangent and
+// distance along the centreline. A negative span encodes a per-path seed,
+// leaving solid shapes, pupils and unmarked vertices in a batch untouched.
+export function writeStrokePaths(g,data,stride,axisOffset,pieceOffset,spanOffset){
+  const a=new Vector3(),b=new Vector3(),d=new Vector3()
+  for(const {start,count,step} of g.userData.strokeRings??[]){
+    const end=start+count-step
+    if(end<=start+step)continue
+    const center=(v,i)=>v.fromArray(data,i*stride+axisOffset)
+    center(a,start)
+    const seed=a.x*12.9898+a.y*78.233+a.z*17.16+start*.117
+    const hash=Math.sin(seed)*43758.5453
+    const id=-1-(hash-Math.floor(hash))
+    let length=0
+    for(let i=start;i<=end;i+=step){
+      center(b,i)
+      length+=a.distanceTo(b)
+      data[i*stride+pieceOffset+3]=length
+      a.copy(b)
+    }
+    if(length===0)continue
+    for(let i=start;i<=end;i+=step){
+      center(a,Math.max(start,i-step))
+      center(b,Math.min(end,i+step))
+      d.subVectors(b,a).setLength(length)
+      const t=data[i*stride+pieceOffset+3]/length
+      // Give the whole ring (including its UV seam) one displacement.
+      for(let k=i*stride;k<(i+step)*stride;k+=stride){
+        d.toArray(data,k+pieceOffset)
+        data[k+pieceOffset+3]=i===end?1:t
+        data[k+spanOffset]=id
+      }
+    }
+  }
 }
 
 // Each vertex needs its piece's anchor in bind space and one deterministic

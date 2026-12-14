@@ -1,108 +1,180 @@
-import { point as V,profile,world,orient,pointDown } from './humanoid.js'
+import { point as V,profile,bindStroke,world,orient,pointDown } from './humanoid.js'
 import { Ray, MathUtils } from 'three'
-import { ink,paint } from './paint.js'
+import { digit,tip,addHand,makeHand } from './dress-hand.js'
 
-const {sin,cos,PI}=Math
-const tau=PI*2
-const digit=['Index','Middle','Ring','Little','Thumb']
-const tip=[7.5,8.04,7.29,5.96,5.72]
-const radius=[.78,.82,.782,.681,.95]
-const lengths={upper:25.9,lower:22.8,palm:7.03}
+const {sin,cos}=Math
+const lengths={upper:25.9,lower:22.8}
 const top=136.5, bend=top-lengths.upper, cuff=bend-lengths.lower
-const baseX=i=>i===4?2.46:2.26-1.51*i
-const baseY=i=>i===4?3.05:lengths.palm+[.04,.45,.17,-.66][i]
 
 export function addArm({bone},chest,m,s){
   const clav=bone('clavicle'+s,chest,4*s,7,0)
   const arm=bone('arm'+s,clav,(m.shoulders/2-4)*s,-1.5,0)
+  bone('deltoid'+s,arm,0,0,0)
+  bone('adductor'+s,arm,0,0,0)
   const elbow=bone('elbow'+s,arm,0,-lengths.upper,0)
   bone('bend'+s,arm,0,-lengths.upper,0)
   const wrist=bone('wrist'+s,elbow,0,-lengths.lower,0)
-  for(let i=0;i<5;i++){
-    const finger=bone('f'+digit[i]+s,wrist,-s*baseX(i),-baseY(i),0)
-    bone('tip'+digit[i]+s,finger,0,-tip[i]*.5,0)
-  }
+  addHand(bone,wrist,s)
 }
 
 // The deltoid, elbow, forearm, wrist and palm are one continuous loft.
 // The elbow has a bisector bone to retain volume on the inside of the bend.
-export function makeArm({chain,gradient,patch,stroke,ball,skin,lightLine,blush,chalk},m,s){
+export function makeArm({chain,patch,stroke,bind:joint,line,lightLine,blush,chalk},m,s,shoulders){
   const x=m.shoulders*.5*s
-  const bind=chain('wrist'+s,[[cuff-1.6,cuff+3.31,'elbow'+s],[bend-6.57,bend-.08,'bend'+s],
+  const chainBind=chain('wrist'+s,[[cuff-1.561,cuff+2.19,'elbow'+s],[bend-6.57,bend-.08,'bend'+s],
     [bend+.086,bend+6.1,'arm'+s]])
+  // The medial surface flattens against the rib cage when the arm hangs
+  // straight down. On abduction a translating helper returns its volume.
+  const armJoint=joint('arm'+s)()[0],adductor=joint('adductor'+s)()[0]
+  const compression=p=>MathUtils.clamp((x*s+3.81-p.x*s)/6.89,0,1)
+  const recover=(p,ids,weights,slot)=>{
+    const i=ids.indexOf(armJoint)
+    if(i===-1||weights[i]===0)return
+    const relief=weights[i]*compression(p)*(1-MathUtils.smoothstep(p.y,127.5,130.5))
+      *(1-MathUtils.smoothstep(p.shoulder??0,.27,.91))
+    if(relief===0)return
+    // At the lowest edge of the armhole the lumbar ramp still has a
+    // small tail. Combine that with the neighbouring spine influence
+    // so the pectoral correction keeps a full partition of unity.
+    if(weights[slot]){
+      weights[1]+=weights[0]
+      slot=0
+    }
+    ids[slot]=adductor
+    weights[slot]=relief
+    weights[i]-=relief
+  }
+  function bind(p){
+    const [ids,weights]=chainBind(p)
+    recover(p,ids,weights,3)
+    return [ids,weights]
+  }
+  const shoulderAllowance=1.32+.47*((m.rib-m.shoulders)*.5+1.6)+3.52*(m.arm-1)
+  const elbowAllowance=Math.max(.63,(m.waist-m.shoulders)*.5+3.973+3*(m.arm-1))
   const shape=profile([
-    [79.27,1.45,.29,-s*.71,-.11],[79.97,2.91,.98,-s*.21,-.03],
-    [81.14,3.08,1.29,0,0],[83.43,2.94,1.48,-s*.07,.03],[86.03,2.07,1.42,-s*.17,.1],
-    [87.7,1.99,1.45,0,0],[89.6,2.02,1.5,.07*s,0],[93.6,2.29,1.82,.11*s,-.11],
-    [99.82,3.11,2.74,.21*s,-.26],[104.4,3.31,3.06,.22*s,-.08],[107.89,2.97,2.91,.12*s,.03],
-    [109.64,2.9,2.75,0,0],[110.62,2.99,2.8,.06*s,-.08],[111.63,2.92,2.76,.03*s,-.01],
-    [115.47,3.05,2.98,-.09*s,.02],[121.56,3.4,3.32,-.14*s,-.08],[126.44,3.52,3.59,-.09*s,-.19],
-    [130.28,3.83,4.21,.08*s,-.11],[135.87,4.12,4.68,.21*s,-.07],[137.81,3.92,4.51,.135*s,-.02],
-    [139.33,3.19,3.85,.009*s,0],[140.69,1.88,2.1,-.34*s,0],[141.04,1.18,1.25,-.51*s,0],
-    [141.23,0,0,-.64*s,0]
+    [86.03,2.07,1.42,-s*.17,.1],
+    [87.7,2.176,1.565,0,0],[89.6,2.143,1.58,.07*s,0],[93.6,2.29,1.82,.11*s,-.11],
+    [99.82,2.946,2.691,.21*s,-.26],[104.4,3.241,3.026,.22*s,-.08],[107.89,2.963,2.869,.12*s,.03],
+    [109.64,2.94,2.762,.021*s,0],[110.62,2.944,2.778,.044*s,-.081],[111.63,2.938,2.758,.034*s,-.023],
+    [115.47,3.012,2.955,-.09*s,.02],[121.56,3.277,3.216,-.14*s,-.08],[126.44,3.414,3.463,-.09*s,-.19],
+    [130.28,3.72,4.102,.08*s,-.11],[135.87,4.12,4.68,.21*s,-.07]
   ])
   function surface(a,y,d=0){
     const [w,r,dx,dz]=shape(y)
     const fullness=1+(m.arm-1)*Math.min(1,Math.max(0,(y-88)/10))
-    const flexor=(.49*Math.exp(-(((y-107.3)/2.18)**2))+.47*Math.exp(-(((y-114)/2.09)**2)))*Math.max(0,-sin(a))
-    return V(x+dx+s*(w*fullness+d+flexor)*sin(a),y,dz+(r*fullness+d)*cos(a))
+    const flexor=(.303*Math.exp(-(((y-107.3)/2.474)**2))+.334*Math.exp(-(((y-114)/2.199)**2)))*Math.max(0,-sin(a))
+    const triceps=.431*Math.exp(-(((y-117.264)/4.386)**2))*Math.max(0,sin(a))**5
+    const deltoid=MathUtils.smoothstep(y,114,127)*(.226+.614*Math.max(0,-sin(a))**3)
+    const amount=MathUtils.lerp(elbowAllowance,shoulderAllowance,MathUtils.smoothstep(y,114.5,121.7))
+    const contour=amount*MathUtils.smoothstep(y,92,108)*(.53-.47*sin(a))
+    return V(x+dx+s*(deltoid+contour+(w*fullness+d+flexor+triceps)*sin(a)),y,dz+(r*fullness+d)*cos(a))
   }
-  patch(bind,skin,40,143,(u,v)=>surface(u*tau,79.27+61.96*v),true,({y},u)=>{
-    const inside=Math.max(0,-sin(tau*u))
+  function armWash({y},a){
+    const inside=Math.max(0,-sin(a))
     const fold=Math.exp(-(((y-111.23)/2.69)**2))
-    return inside**2*(.51*MathUtils.smoothstep(y,112,129)+fold*.32)
-  })
+    const sideLight=Math.max(0,-sin(a+.19))**1.6
+    const reflected=MathUtils.smoothstep(y,104.4,118.3)*(1-MathUtils.smoothstep(y,121.6,129.4))
+    // A warm return from the ribs sits in the crook of the relaxed arm.
+    const angle=Math.atan2(sin(a),cos(a))
+    const hue=.369+.062*sin(y*1.39)+.044*(y-120)
+    const rim=1/(1+Math.exp((angle-hue)*21))
+    const warm=s>0?.867*rim*Math.exp(-(((angle+.589)/1.183)**2))
+      *MathUtils.smoothstep(y,106.74,113.941)*(1-MathUtils.smoothstep(y,121.6,126.8)):0
+    return Math.min(1,warm+inside**2*(.42*MathUtils.smoothstep(y,112,129)+fold*.22)+sideLight*reflected*.59)
+  }
+  const shoulder=shoulders.arm({s,armSurface:surface,armWash,bind,
+    armJoint,recover,deltoid:joint('deltoid'+s)()[0],m,wrist:cuff})
+  const crease=(mat,pts,r=.051,d=.057)=>{
+    const path=profile(pts.map(([a,v],i)=>[i,a,v]))
+    const center=Array.from({length:3*pts.length-2},(_,i)=>shoulder.surface(...path(i/3),d))
+    stroke(bindStroke(center,shoulder.space),mat,center,r)
+  }
+  // Lay the two highlights directly on the deltoid. Both layers follow
+  // the local bend, so an edge-on view never shows a raised stroke.
+  const glint=(color,a,b,y,h,width,d)=>{
+    patch(shoulder.space,color,8,14,(u,v)=>{
+      const spread=width*(.016+Math.sin(v*Math.PI)**.537)
+      const angle=MathUtils.lerp(a,b,v)+.008*sin(v*Math.PI)+(u-.5)*spread
+      return shoulder.surface(angle,MathUtils.lerp(y,h,v),d)
+    })
+  }
+  // The front fold opens with the raised elbow. Its rear counterpart runs
+  // farther down the humerus, then tapers into the hollow of the axilla.
+  if(s<0){
+    crease(lightLine,[[-.968,.312],[-.829,.352],[-.7,.396],[-.633,.442],[-.599,.499],[-.53,.517]],.116,.019)
+    // The front fold crosses the inversion of the axillary hollow.
+    // Lay its tapered hook on the chart, keeping it flush through flexion.
+    const hook=profile([[.476,-.361],[.52,-.425],[.57,-.554],[.62,-.704],
+      [.67,-.837],[.72,-.938],[.78,-1.014],[.85,-1.064],[.976,-1.104]])
+    patch(shoulder.space,line,4,36,(u,v)=>{
+      const h=MathUtils.lerp(.476,.976,v)
+      const width=(.049-.029*v)*(.059+.941*Math.sin(v*Math.PI)**.42)
+      const p=shoulder.surface(hook(h)[0]+(u-.5)*width,h)
+      p.z+=.033
+      return p
+    })
+    glint(blush,.773,.797,.61,.747,.109,.014)
+    glint(chalk,.771,.795,.632,.724,.073,.027)
+    glint(chalk,.697,.695,.667,.693,.029,.026)
+  }else{
+    crease(lightLine,[[-.167,.669],[-.145,.585],[-.178,.45],[-.267,.327]],.093,.111)
+    crease(lightLine,[[-2.99,.419],[-2.861,.327],[-2.849,.286],[-2.923,.211],[-3.039,.124],[-3.05,.039]],.076,.101)
+    glint(blush,1.734,1.768,.376,.484,.131,.014)
+    glint(chalk,1.745,1.771,.393,.466,.078,.027)
+    glint(chalk,1.711,1.706,.374,.386,.035,.023)
+  }
   const detail=(mat,pts,r=.051,d=.046)=>stroke(bind,mat,pts.map(([a,y])=>surface(a,y,d)),r)
-  detail(lightLine,[[3.24,132.02],[3.23,130.95],[3.12,129.94],[3.11,129.05]],.068)
-  detail(lightLine,[[-.83,131.71],[-.77,130.51],[-.74,129.42]],.046)
   detail(lightLine,[[.17,111.86],[.016,111.16],[-.18,110.49],[-.31,110.21]],.062)
   detail(lightLine,[[-.29,110.41],[-.4,110.24],[-.59,109.65]],.036)
-  detail(lightLine,[[1.36,88.12],[1.17,87.83],[.68,87.41]],.043)
-  detail(blush,[[.48,137.89],[.52,138.32],[.55,138.55]],.211)
-  detail(chalk,[[.48,137.89],[.52,138.32],[.55,138.55]],.099,.094)
-  detail(blush,[[1.81,136.64],[1.86,137.28],[1.93,137.94]],.27)
-  detail(chalk,[[1.85,136.78],[1.87,137.22],[1.921,137.9]],.141,.116)
-  const polish=paint('#fa9587',{region:'skin',shadow:'#cc5c59',highlight:'#ffd6b6',spec:.13,glaze:true})
-  const sienna=ink('#9b5351')
-  for(let i=0;i<5;i++){
-    const name=digit[i]+s, l=tip[i], w=radius[i]
-    const xx=x-s*baseX(i), y=cuff-baseY(i)
-    const finger=gradient([[y-l*.63,'tip'+name],[y-l*.37,'f'+name],[y-.37,'f'+name],[y+1.46,'wrist'+s]])
-    const curve=profile([
-      [-1.43,.76,.78,0],[-.14,1.04,.84,0],[.44,1,.87,0],[l*.33,.885,.77,.024],
-      [l*.48,.933,.731,0],[l*.61,.83,.645,0],[l*.79,.799,.613,0],
-      [l*.92,.71,.534,-.069],[l*.984,.38,.314,-.128],[l,0,0,-.16]
-    ])
-    function at(a,t,d=0){
-      const [r,h,z]=curve(t)
-      return V(xx+(w*r+d)*sin(a),y-t,z+(h+d)*cos(a))
-    }
-    patch(finger,skin,18,27,(u,v)=>at(u*tau,(l+1.43)*v-1.43),true)
-    // Nail glaze follows the curvature of the last phalanx.
-    patch(finger,polish,16,6,(u,v)=>at(.704*sin(tau*u)*v,l-.985+.654*v*cos(tau*u),.045),true)
-    stroke(finger,sienna,[at(-.49,l-1.35,.064),at(-.11,l-1.59,.065),at(.41,l-1.51,.066)],.035)
-    stroke(finger,chalk,[at(.32,l-1.14,.076),at(.26,l-.89,.072)],.048)
-    stroke(finger,lightLine,[at(-.78,l*.48,.04),at(-.34,l*.461,.046),at(.11,l*.466,.05)],.034)
-    if(i<4)stroke(finger,lightLine,[at(.17,.06,.033),at(.52,.28,.04),at(.72,.43,.036)],.041)
-  }
+  detail(lightLine,[[-.462,89.405],[-.813,89.578],[-1.18,89.616]],.073)
+  makeHand({s,origin:x,wrist:cuff,join:shoulders.join,arm:surface,bind,joint,patch,stroke,lightLine,chalk})
 }
 
 export function poseFingers(b,s,placed){
   for(const [i,id] of digit.entries()){
     const f=b['f'+id+s], end=b['tip'+id+s]
     f.rotation.order='ZXY'
-    f.rotation.z=-s*(placed?[-.072,-.638,-.991,-1.302,.29]:[.063,-.011,-.093,-.131,.54])[i]
-    f.rotation.x=placed?[.556,.293,.242,.18,.855][i]:.23
-    end.rotation.x=placed?[.348,.37,.33,.18,.33][i]:.18
-    end.rotation.z=placed?[-.31,-.49,-.35,-.25,-.19][i]:0
+    f.rotation.z=-s*(placed?[.414,-.435,-.702,-1.068,1.439]:[.063,-.011,-.093,-.131,.67])[i]
+    f.rotation.x=placed?[.558,.727,.793,.845,.471][i]:i===4?.438:.23
+    // Roll the pad around the side of the hip after bending the joint.
+    // With a straight nail the outer edge buries itself in the silk.
+    end.rotation.order='XZY'
+    end.rotation.y=placed?[-.318,-.215,-.081,-.121,0][i]:0
+    end.rotation.x=placed?[.368,.33,.294,.408,.198][i]:.18
+    end.rotation.z=(placed?[-.716,-.557,-.341,-.407,.007][i]:0)*-s
   }
+}
+
+// Both elbows use the same skin-only corrector. As the crease closes,
+// shorten the inner fold and return volume along the epicondyles. The
+// anatomical chain from shoulder to palm retains its rest dimensions.
+export function bendElbow(b,s,upper,lower){
+  // Place a helper halfway along the rotation arc, with the same pivot
+  // as the arm. Blending toward it restores the dome over a raised arm.
+  b['deltoid'+s].quaternion.identity().slerp(b['arm'+s].quaternion,.5).invert()
+  const tilt=s*V(0,-1,0).applyQuaternion(b['arm'+s].quaternion).x
+  const release=MathUtils.smoothstep(tilt,.242,.67)
+  b['adductor'+s].position.x=-s*1.339*release
+  const a=V(0,-1,0).applyQuaternion(upper)
+  const c=V(0,-1,0).applyQuaternion(lower)
+  const flex=MathUtils.smoothstep(1-a.dot(c),.033,.994)
+  const helper=b['bend'+s]
+  orient(helper,upper.clone().slerp(lower,.5))
+  helper.scale.set(1+.216*flex+.195*release,1-.516*flex,1+.037*flex)
+  helper.position.x=-s*(.114*flex+.683*release)
 }
 
 // Resolve the two-bone chain against a contact point in pelvis space. The
 // wrist normal faces out from the hip. The fingertips curl over the fabric.
 export function placeHand(b,m) {
+  const anchor=b['wrist-1'].userData
+  anchor.contactX??=-.4098*m.hips
+  solveArm(b,anchor.contactX)
+}
+
+function solveArm(b,contactX){
   const shoulder=world(b['arm-1'])
-  const wrist=b.pelvis.localToWorld(V(-.403*m.hips,11.05,5.04))
+  const wrist=b.pelvis.localToWorld(V(contactX,10.537,4.696))
   const axis=wrist.clone().sub(shoulder)
   const distance=axis.length()
   axis.normalize()
@@ -115,44 +187,73 @@ export function placeHand(b,m) {
   const lower=pointDown(wrist.sub(elbow),V(-.53,0,1))
   orient(b['arm-1'],upper)
   orient(b['elbow-1'],lower)
-  orient(b['bend-1'],upper.clone().slerp(lower,.5))
-  b['bend-1'].scale.set(1.24,.48,1.045)
-  b['bend-1'].position.x=.19
-  orient(b['wrist-1'],pointDown(V(.758,.436,.486),V(-.61,.16,1)))
+  bendElbow(b,-1,upper,lower)
+  orient(b['wrist-1'],pointDown(V(.755,.719,.521),V(-1.069,1.304,1)))
 }
 
-// Seat the four finger pads on the deformed garment after a refit.
-// The ray is aligned to the pelvis, independent of the study camera. The
-// IK wrist stays planted during breathing, so solve only once per fitting.
-export function fitFingertips(b,garment) {
-  const normal=b.pelvis.getWorldDirection(V())
-  const ray=new Ray(V(),normal.clone().negate()),hit=V()
-  // Skin the hip panel just once for all fingers and solver iterations.
+// Measure in the pelvis frame. Index only the hip panel and use both
+// approach directions. The wrist and thumb meet the side of the hip,
+// while the four free fingertips follow the front of the cloth.
+function hipSurface(pelvis,garment){
+  const inverse=pelvis.matrixWorld.clone().invert()
+  const model=inverse.clone().multiply(garment.matrixWorld)
   const {index,attributes:{position}}=garment.geometry
-  const points=new Array(position.count), triangles=[]
-  const vertex=i=>points[i]??=garment.getVertexPosition(i,V()).applyMatrix4(garment.matrixWorld)
+  const points=new Array(position.count),rows=new Map()
+  const vertex=i=>points[i]??=garment.getVertexPosition(i,V()).applyMatrix4(model)
   for(let i=0;i<index.count;i+=3){
-    const a=index.getX(i)
-    const y=position.getY(a)-b.pelvis.position.y
-    if(y<-5||y>26||position.getZ(a)<-2)continue
-    triangles.push(vertex(a),vertex(index.getX(i+1)),vertex(index.getX(i+2)))
-  }
-  for(let i=0;i<4;i++){
-    const joint=b['f'+digit[i]+'-1'], end=b['tip'+digit[i]+'-1']
-    for(let step=0;step<3;step++){
-      const pad=end.localToWorld(V(0,-tip[i]*.5+.62,-.55))
-      ray.origin.copy(pad).addScaledVector(normal,6)
-      let distance=Infinity
-      for(let j=0;j<triangles.length;j+=3){
-        if(ray.intersectTriangle(triangles[j],triangles[j+1],triangles[j+2],false,hit))
-          distance=Math.min(distance,ray.origin.distanceTo(hit))
-      }
-      if(!Number.isFinite(distance))break
-      const gap=distance-6-.073
-      if(Math.abs(gap)<.032)break
-      const curl=MathUtils.clamp(gap/(1.22*tip[i]),-.08,.08)
-      joint.rotation.x+=curl
-      end.rotation.x+=curl*.31
+    const id=index.getX(i)
+    const h=position.getY(id)-pelvis.position.y
+    if(h<1||h>24||position.getZ(id)<-5)continue
+    const a=vertex(id),b=vertex(index.getX(i+1)),c=vertex(index.getX(i+2))
+    if(Math.min(a.x,b.x,c.x)>3)continue
+    const lo=Math.floor(Math.min(a.y,b.y,c.y)),hi=Math.floor(Math.max(a.y,b.y,c.y))
+    for(let y=lo;y<=hi;y++){
+      if(!rows.has(y))rows.set(y,[])
+      rows.get(y).push([a,b,c])
     }
+  }
+  const front=new Ray(V(),V(0,0,-1)),side=new Ray(V(),V(1,0,0)),hit=V()
+  return (joint,local,flank=false)=>{
+    const ray=flank?side:front
+    const point=joint.localToWorld(local.clone()).applyMatrix4(inverse)
+    ray.origin.copy(point)
+    if(flank)ray.origin.x=-32
+    else ray.origin.z=32
+    let gap=Infinity
+    for(const [a,b,c] of rows.get(Math.floor(point.y))??[]){
+      if(ray.intersectTriangle(a,b,c,false,hit))gap=Math.min(gap,flank?hit.x-point.x:point.z-hit.z)
+    }
+    return gap
+  }
+}
+
+export function fitFingertips(b,garment){
+  const contact=hipSurface(b.pelvis,garment)
+  const wrist=b['wrist-1']
+  const palm=Math.min(contact(wrist,V(0,-.93,-1.45),true),contact(wrist,V(-.166,-.964,-1.43),true))
+  if(Number.isFinite(palm)){
+    wrist.userData.contactX+=MathUtils.clamp(palm-.185,-.81,.81)
+    solveArm(b,wrist.userData.contactX)
+  }
+  for(const [i,name] of digit.entries()){
+    const joint=b['f'+name+'-1'],end=b['tip'+name+'-1']
+    const thumb=i===4
+    const pad=thumb?V(-.221,-tip[i]*.5+.242,-.477):V(0,-tip[i]*.5+.62,-.55)
+    const angle=joint.rotation.x,bend=end.rotation.x
+    const clearance=[.057,.089,.085,.094,.106][i]
+    const distance=delta=>{
+      joint.rotation.x=angle+delta
+      if(!thumb)end.rotation.x=bend+.31*delta
+      return contact(end,pad,thumb)-clearance
+    }
+    let offset=0
+    for(let step=0;step<6;step++){
+      const gap=distance(offset)
+      if(!Number.isFinite(gap)||Math.abs(gap)<.003)break
+      const derivative=(distance(offset+.004)-gap)/.004
+      if(!Number.isFinite(derivative)||Math.abs(derivative)<.03)break
+      offset=MathUtils.clamp(offset-MathUtils.clamp(gap/derivative,-.063,.063),-.214,.214)
+    }
+    distance(offset)
   }
 }

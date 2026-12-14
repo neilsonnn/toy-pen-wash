@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { ink } from './paint.js'
+import { ink,paintLayers } from './paint.js'
 import { V,Q,sin,cos,both,tau,sat,mix,bell,radial,pen,sepia,black,pigment,knuckle,nail,cotton,band } from './boss-tools.js'
 
 // Hand-local reference stations. The opposed thumb and index pinch the
@@ -7,10 +7,15 @@ import { V,Q,sin,cos,both,tau,sat,mix,bell,radial,pen,sepia,black,pigment,knuckl
 // The second and fifth intervals give the two independent flexion pivots.
 export const wrist=V(-310,-257,385)
 export const inHand=(s,[x,y,z])=>V(-s*(x-418),665-y,z-385)
-export const cigaretteStart=inHand(-1,[673,413,159])
+const grip=inHand(-1,[680,412.7,147])
+export const cigaretteAxis=inHand(-1,[512,420,435]).sub(grip)
+// Leave exposed filter between the pinch and the lips.
+export const cigaretteStart=grip.clone().addScaledVector(cigaretteAxis,-.115)
+const ash=pigment('detail','#89828d','#5e4956')
+
 export const digitPaths=[
   [[496,507,320,0],[521,485,319,24],[540,462,304,23],[563,440,281,21],[576,419,262,20],
-   [590,404,250,20],[611,393,241,17],[641,391,226,16],[666,392,212,16],[683,392,201,15],[694,390,194,11],[700,389,190,0]],
+   [590,404,250,20],[611,393,241,17],[641,391,226,16],[660,392,214,16],[673,392,204,15],[682,390,196,11],[688,389,192,0]],
   [[507,527,349,0],[532,499,353,29],[558,476,359,26],[580,471,351,24],[612,472,331,21],
    [644,473,307,21],[660,479,293,19],[676,488,282,18],[684,493,271,18],[697,498,255,15.5],[706,500,244,11],[711,501,240,0]],
   [[499,556,375,0],[521,542,388,26],[542,538,392,22],[575,528,392,21],[611,532,372,20],
@@ -41,8 +46,11 @@ const palmCurves=(()=>{
   ]
   return [0,3,6].map(i=>new T.CatmullRomCurve3(sections.map(v=>V(...v.slice(i,i+3)))))
 })()
-export const palmRings=54
+// Start the palm at the same ring as the shirt. Continuing the wrist
+// under the cuff pushes its closed end through the cloth on a deep bend.
+export const palmRings=45
 export function palmSurface(s,u,v) {
+  v=mix(1/6,1,v)
   const a=u*tau
   const [center,width,depth]=palmCurves.map(c=>c.getPoint(v))
   const f=sin(a),h=cos(a)
@@ -56,11 +64,20 @@ export function palmSurface(s,u,v) {
   p.x-=ridge*bell(h+.87,.4)
   return inHand(s,p.toArray())
 }
+// The wrist has a thin first wash. The second wash settles on the
+// gripping fingers, with a lighter touch on the index and little finger.
+const palmLoad=.17
+function glaze(part,load){
+  const width=part.userData.panelWidth
+  const rings=part.attributes.position.count/width-1
+  paintLayers(part,(_x,_y,_z,i)=>[load(Math.floor(i/width)/rings),0,1])
+}
 function palm(w,s) {
   const {bind,mesh}=w
   bind('Hand'+s)
   const local=p=>inHand(s,p).toArray()
   const back=mesh(knuckle,48,palmRings,(u,v)=>palmSurface(s,u,v))
+  glaze(back,t=>palmLoad*T.MathUtils.smoothstep(t,.1,.47))
   const dorsal=w.relief(back)
   const mark=(p,r=.86,m=pen)=>dorsal(p.map(([x,y])=>local([x,y,385])),r,m,.74)
   // Long dry hairs cross the wrist contour at a slant. Give each strand
@@ -134,7 +151,9 @@ function finger(w,s,k) {
     return center.addScaledVector(lateral,d*(r*(1+c*c*.057+extensor)+lift))
       .addScaledVector(face,c*(r*(1+.11*d*d)*nailPlane*jointRidge+lift))
   }
-  mesh(knuckle,26,55,(u,v)=>at(v*11,tau*u))
+  const digit=mesh(knuckle,26,55,(u,v)=>at(v*11,tau*u))
+  const load=[.174,.395,.32,.075,.09][k]
+  glaze(digit,t=>mix(palmLoad,load,T.MathUtils.smoothstep(t,.04,.28))*(1-.22*T.MathUtils.smoothstep(t,.56,.95)))
   const trace=(pts,r=1.06,m=pen)=>line(pts.map(([t,a])=>at(t,a,1.05)),r,m)
   const bias=[.18,-.2,.12,-.09,.17][k]
   // The index and middle knuckles bear the grip. The little finger
@@ -194,9 +213,8 @@ function finger(w,s,k) {
 }
 
 function cigarette(w) {
-  const {joint,bind,mesh,bead,line}=w
-  const start=cigaretteStart,end=inHand(-1,[512,420,435])
-  const axis=end.clone().sub(start)
+  const {joint,bind,mesh,line}=w
+  const start=cigaretteStart,axis=cigaretteAxis
   const right=axis.clone().cross(V(0,1,0)).normalize()
   const up=right.clone().cross(axis).normalize()
   function tube(t,a=0,r=0) {
@@ -205,23 +223,35 @@ function cigarette(w) {
   joint('Cigarette','Hand-1',...start)
   bind('Cigarette')
   const filter=pigment('detail','#b4662d','#763720')
-  const ash=pigment('detail','#89828d','#5e4956')
-  function roll(m,rows,rough=0){
-    mesh(m,28,rows.length-1,(u,v,i,j)=>{
-      const [t,r]=rows[j],a=tau*u
-      const variation=sin(a*5+j*1.27)+.49*sin(a*8-j*2.74)
-      return tube(t+rough*.0042*v*variation,a,r*(1+rough*.11*variation))
+  function roll(m,rows){
+    mesh(m,28,rows.length-1,(u,v,i,j)=>tube(rows[j][0],tau*u,rows[j][1]))
+  }
+  roll(filter,[[-.014,0],[-.013,6.4],[0,7.18],[.11,9.16],[.337,8.61],[.378,8.36]])
+  roll(cotton,[[.37,8.81],[.48,8.12],[.86,7.44],[.949,7.24]])
+  const end=[[.941,7.4],[.954,7.07],[.97,7.64],[.987,7.32],[.996,7.43],[1,5.64],[.999,3],[.998,0]]
+  function cinder(j,a,raised=0){
+    const k=Math.min(end.length-2,Math.floor(j))
+    const t=mix(end[k][0],end[k+1][0],j-k),r=mix(end[k][1],end[k+1][1],j-k)
+    const rag=sin(a*5+j*.62)+.49*sin(a*8-j*.74)
+    return tube(t+.0027*rag*r/7,a,r*(1+.074*rag)+raised)
+  }
+  mesh(ash,28,end.length-1,(u,v,i,j)=>cinder(j,tau*u))
+  line(radial(28,a=>tube(.372,a,8.78)),1.01,sepia,1)
+  line(radial(28,a=>tube(.945+.003*sin(4*a),a,7.47)),.84,pen,1)
+  // Ragged carbon flakes turn with the tip. Group the dark broken
+  // marks along the charred paper and leave most of the hot core clear.
+  const tooth=(i,j)=>.5+.5*sin(i*17.28+j*8.47+sin(i*.37+j*2.73))
+  for(let i=0;i<25;i++){
+    const a=tau*tooth(i,2),row=.62+2.95*tooth(i,3)
+    const r=.5+tooth(i,7)**2*1.08
+    mesh(i%4?black:sepia,7,2,(u,v)=>{
+      const angle=tau*u,rough=.67+.3*sin(3*angle+i)+.17*cos(2*angle-i*.6)
+      const z=r*v*rough
+      return cinder(row+.35*z*(sin(angle)+.5*cos(angle)),a+z*cos(angle)/6,.43-v*.28)
     })
   }
-  roll(filter,[[-.014,0],[-.013,6.4],[0,7.18],[.11,9.36],[.336,8.61],[.405,8.36]])
-  roll(cotton,[[.39,8.81],[.48,8.47],[.86,7.97],[.922,7.75]])
-  roll(ash,[[.913,7.94],[.94,7.7],[.97,8.21],[.996,7.94],[1,5.16],[.998,0]],1)
-  line(radial(28,a=>tube(.392,a,8.78)),1.01,sepia,1)
-  line(radial(28,a=>tube(.919+.003*sin(4*a),a,8.01)),.84,pen,1)
-  const ember=ink('#d43b32')
-  for(let i=0;i<32;i++){
-    const a=i*2.394
-    bead(i%5?black:ember,tube(1-(i%8)*.009,a,i%8?8.1:5.1),[1.27,1.72,1.78],Q(),7)
+  for(const [a,d,r] of [[.21,4.1,1.27],[.82,5.65,.81],[2.81,5.2,.76],[4.43,4.8,1.1],[5.54,1.5,.6]]){
+    line([tube(1.001,a-.14,d-.5),tube(1.001,a,d),tube(1.001,a+.47,d+.77)],r,black,2)
   }
 }
 

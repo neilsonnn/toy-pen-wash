@@ -8,12 +8,12 @@ export function makeBoxNotes(art,{camera,lab},settings,change){
   const {tall,low,ball}=lab
   const on=(mesh,...xyz)=>()=>mesh.localToWorld(new Vector3(...xyz))
   const effects=[
-    ['Linework',()=>new Vector3(-2.09,3.25,2),{lineOnly:true}],
-    ['Underpainting',on(tall,-.593,.53,.615),{underwash:2.5,registration:2.32}],
-    ['Highlights',()=>ball.position.clone().add(new Vector3(.1,.38,.33)),{'figure.spec':3}],
-    ['Granulation',()=>new Vector3(2,2.96,1),{wet:2.3}],
-    ['Unpainted areas',on(low,.34,.34,.635),{authored:true}],
-    ['Cast shadows',()=>new Vector3(Math.min(1.8,low.position.x*1.21),.01,Math.min(1.88,low.position.z*1.79+.25)),{cast:1.48,sourceSize:.08}]
+    ['Linework',()=>new Vector3(-2,3.25,-1.96),{lineOnly:true}],
+    ['Underpainting',on(low,.59,.58,.63),{underwash:2.5,registration:2.32}],
+    ['On-mesh wash',()=>ball.position.clone().add(new Vector3(-.23,.06,.46)),{strategy:2,brush:'flat',brushSize:1.75}],
+    ['Pigment pooling',()=>new Vector3(2,2.96,1),{brush:'flat',pooling:2,brushSize:1.5}],
+    ['Unpainted areas',on(tall,.42,.38,.62),{unpaint:1}],
+    ['Delayed transforms',on(low,.35,-.32,.63),{cardOrbit:true,cardRhythm:'fours',cameraRedraw:true}]
   ]
   const layer=document.createElement('div')
   layer.id='boxNotes'
@@ -22,6 +22,7 @@ export function makeBoxNotes(art,{camera,lab},settings,change){
   layer.innerHTML='<svg aria-hidden="true">'+'<g><path/><circle r="3.2"/></g>'.repeat(names.length)+'</svg>'+
     names.map(name=>'<span>'+name+'</span>').join('')
   const labels=[...layer.querySelectorAll('span')]
+  const controls=document.querySelector('.lil-gui.root.autoPlace')
   const leaders=[...layer.querySelectorAll('g')]
   let sample=0,restore=[]
   function revert(){
@@ -53,17 +54,27 @@ export function makeBoxNotes(art,{camera,lab},settings,change){
   function draw(){
     if(layer.hidden)return
     const w=art.clientWidth,h=art.clientHeight,portrait=w<=h
+    const top=controls?.getBoundingClientRect().bottom??0
+    const firstRight=Math.max(.25,(top+24)/h)
+    const lastRight=Math.max(.79,firstRight+.17)
     for(const [i,[,target]] of effects.entries()){
       const p=target().project(camera)
       const q=paperPoint(new Vector2(p.x,p.y),settings,w/h)
       const u=Math.round((1+q.x)*w/2),v=Math.round((1-q.y)*h/2)
       const g=leaders[i],label=labels[i]
-      const column=[0,0,1,2,1,2][i]
-      const row=[0,1,0,0,1,1][i]
-      const x=portrait?w*(column+.5)/3:w*(i<3?.22:.78)
-      const y=portrait?h*(row?.87:.13):h*(.25+.25*(i%3))
+      const column=[0,1,0,2,1,2][i]
+      const row=[0,1,1,0,0,1][i]
+      const left=i%2===0
+      const slot=[0,1,2,0,1,2][i]
+      const x=portrait?w*(column+.5)/3:w*(left?.22:.78)
+      const level=left?.25+.25*slot:firstRight+(lastRight-firstRight)*slot/2
+      const y=portrait?(row?.87*h:Math.max(.13*h,top+25)):level*h
+      // The global left cut also exposes the paper behind the left labels.
+      const onPaper=settings.leftCut>.29 && (portrait?column===0:left)
+      label.classList.toggle('onPaper',onPaper)
+      g.classList.toggle('onPaper',onPaper)
       const end=u+','+v
-      const key=[w,h,u,v].join(',')
+      const key=[w,h,u,v,y].join(',')
       if(g.dataset.end===key)continue
       g.dataset.end=key
       label.style.top=y+'px'

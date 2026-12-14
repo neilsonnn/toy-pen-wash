@@ -4,13 +4,64 @@ import { markStroke } from './surfaces.js'
 export const point = (x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 export const facing = (yaw,pitch,roll=0)=>new T.Quaternion().setFromEuler(new T.Euler(pitch,yaw,roll,'YXZ'))
 export const world = object=>object.getWorldPosition(point())
-export function orient(bone,q) {
-  bone.quaternion.copy(bone.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(q))
+// A transported rig may have nonuniform scale outside its own frame.
+// Accumulate the bone rotations directly to avoid decomposing shear.
+export function rotationInFrame(object,frame,out=new T.Quaternion()){
+  if(!frame)return object.getWorldQuaternion(out)
+  out.identity()
+  for(let node=object;node!==frame;node=node.parent)out.premultiply(node.quaternion)
+  return out
 }
+export function orient(bone,q,frame) {
+  bone.quaternion.copy(rotationInFrame(bone.parent,frame).invert().multiply(q))
+}
+
+// A piercing moves with the lobe. Its pendant stays plumb in world
+// space apart from two small, independently timed swing components.
+// Map the authored axis to gravity without twisting the pendant.
+const gravity=new T.Vector3(),restDown=new T.Vector3(),inverse=new T.Quaternion()
+export function hang(joint,sway,drift,frame){
+  rotationInFrame(joint.parent,frame,inverse).invert()
+  gravity.set(sway,-1,drift).normalize().applyQuaternion(inverse)
+  const axis=joint.userData.hangingAxis
+  if(axis)restDown.fromArray(axis)
+  else restDown.set(0,-1,0)
+  joint.quaternion.setFromUnitVectors(restDown,gravity)
+}
+
 export function pointDown(delta,normal) {
   const y=delta.clone().normalize().negate()
   const x=y.clone().cross(normal).normalize()
   return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,x.clone().cross(y)))
+}
+
+// A pen path is resampled by arc length. Recover its joint weights from
+// the two nearest surface samples, since the resampled nib has lost the
+// chart coordinates of the original points (fingers, shoulder, throat).
+export function bindStroke(points,bind){
+  const edges=points.slice(1).map((b,i)=>new T.Line3(points[i],b))
+  const sample=point(),joints=points.map(p=>bind(p))
+  return p=>{
+    let min=Infinity,first=0,t=0
+    for(let i=0;i<edges.length;i++){
+      const u=edges[i].closestPointToPointParameter(p,true)
+      const d=edges[i].at(u,sample).distanceToSquared(p)
+      if(d<min){min=d;first=i;t=u}
+    }
+    const factors=new Map()
+    for(const [index,share] of [[first,1-t],[first+1,t]]){
+      const [ids,weights]=joints[index]
+      for(let j=0;j<4;j++)if(weights[j]>0){
+        const k=ids[j]
+        factors.set(k,(factors.get(k)??0)+share*weights[j])
+      }
+    }
+    if(factors.size>4)throw Error('Too many joint influences along a pen stroke')
+    const ids=[0,0,0,0],weights=[0,0,0,0]
+    let i=0
+    for(const [id,w] of factors){ids[i]=id;weights[i++]=w}
+    return [ids,weights]
+  }
 }
 
 // Shape-preserving cubic interpolation through measured stations. Slopes

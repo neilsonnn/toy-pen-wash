@@ -1,30 +1,39 @@
-import penColor from './pen.wgsl?raw'
+import { Matrix4, Vector3 } from 'three'
+import lens from './lens.wgsl?raw'
 import cut from './cut.wgsl?raw'
+import clay from './clay.wgsl?raw'
 import { lensParameters } from './lens.js'
 // Pigment and paper arrive in display RGB. Keep the packed result in
 // rgba8unorm through the ink pass to preserve the 24-bit depth guide.
-const paperShader = cut + penColor + /* wgsl */ `
+const paperShader = cut + lens + /* wgsl */ `
 struct Sheet {
   size: vec2f,
   clip: vec2f,
   paper: vec3f,
   lineOnly: f32,
-  rough: f32,
   bleed: f32,
   grain: f32,
-  cel: f32,
   viewHeight: f32,
   ortho: f32,
   cut: vec2f,
+  paperPickup: f32,
+  horizon: f32,
   lens: vec4f,
-  layers: vec4f,
+  // underwash, registration, surface following
+  layers: vec3f,
   // inset, rough deckle, softness, retain drawing
   border: vec4f,
   edge: array<vec4f,4>,
   trim: vec4f,
   trimHeight: f32,
-  inkTint: f32,
-  penScale: f32,
+  clay: f32,
+  drawing: f32,
+  blackWash: f32,
+  leftCut: f32,
+  roomDepth: f32,
+  contactWash: f32,
+  contactRadius: f32,
+  worldFromClip: mat4x4f,
 }
 @group(0) @binding(0) var<uniform> sheet: Sheet;
 @group(0) @binding(1) var painting: texture_2d<f32>;
@@ -38,6 +47,8 @@ struct Sheet {
 @group(0) @binding(8) var surfaceMap: texture_2d<f32>;
 @group(0) @binding(9) var pigmentMap: texture_2d<f32>;
 
+${clay}
+
 @vertex
 fn cover(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
   let x = f32((id << 1u) & 2u);
@@ -45,20 +56,8 @@ fn cover(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
   return vec4f(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// Map a pixel on the paper to its ray in the overscanned camera. The guide
-// and pigment must use the same optics. Paper grain stays flat on the page.
 fn refractPage(uv:vec2f) -> vec2f {
-  let delta=uv-.5;
-  let radial=delta*sheet.size;
-  // Same bounded radial extension as lens.js. The reference retains
-  // its exact rays and the added field has no foldover at the corners.
-  let radius=4.*dot(radial,radial)*sheet.cut.y/dot(sheet.size,sheet.size);
-  let excess=max(radius-1.,0.);
-  let r2=min(radius,1.)+excess/(1.+8.*excess);
-  let angle=sheet.lens.x*sqrt(r2);
-  let ratio=select(1.,tan(angle)/max(angle,1e-6),angle>1e-6);
-  let k=sheet.lens.z*ratio+sheet.lens.y*(r2-.2);
-  return .5+delta*(k/sheet.lens.w);
+  return sensorUV(uv,sheet.size,sheet.cut.y,sheet.lens,sheet.horizon);
 }
 
 fn pigment(uv:vec2f) -> vec4f {
@@ -66,9 +65,38 @@ fn pigment(uv:vec2f) -> vec4f {
   let coverage=textureSampleLevel(surfaceMap,sceneSampler,uv,0.).b;
   return vec4f(mix(sheet.paper,color.rgb,coverage),color.a);
 }
-fn stroke(uv:vec2f) -> vec4f {
-  return textureSampleLevel(inkLayer,sceneSampler,uv,0.);
+// A second application of warm pigment where neighbouring forms touch.
+// Derive the reach in model units, so zooming into a face cannot turn a
+// wide hollow into a crease. This never feeds the pen or the clay pass.
+fn contactWash(uv:vec2f, color:vec3f,grain:f32)->vec3f {
+  let res=vec2i(textureDimensions(zMap));
+  let p=clamp(vec2i(uv*vec2f(res)),vec2i(0),res-1);
+  let surface=textureLoad(surfaceMap,p,0);
+  if(surface.b<.01 || abs(surface.a-.375)>.01){return color;}
+  let span=vec2f(sheet.size.x/sheet.size.y,-1.)*sheet.viewHeight*sheet.lens.w;
+  let origin=clayNeighbour(p,res,span);
+  let unit=abs(span.y)*select(-origin.z,1.,sheet.ortho>.5)/f32(res.y);
+  let n=unpackNormal(surface.rg);
+  let reach=sheet.contactRadius;
+  let angle=6.283185*fract(52.982*fract(dot(vec2f(p),vec2f(.06711,.005837))));
+  var direction=vec2f(cos(angle),sin(angle));
+  var shade=0.;
+  for(var i=0;i<18;i++){
+    let t=(f32(i)+.5)/18.;
+    let r=1.4+t*t*.84*reach/unit;
+    let q=p+vec2i(round(direction*r));
+    let delta=clayNeighbour(q,res,span)-origin;
+    let d2=dot(delta,delta);
+    let cosine=(dot(n,delta)-.19*unit)*inverseSqrt(d2+.3*unit*unit);
+    shade+=max(0.,cosine-.08)*(1.-smoothstep(.02,1.,d2/(reach*reach)));
+    direction=mat2x2f(-.737369,.67549,-.67549,-.737369)*direction;
+  }
+  let warmth=smoothstep(.035,.26,color.r-color.b);
+  let tint=mix(vec3f(.75,.78,.64),vec3f(.37,1.,1.09),warmth);
+  let strength=sheet.contactWash*min(.54,shade*.118)*surface.b;
+  return color*(1.-tint*strength*(1.+grain*.4));
 }
+
 fn packGuide(uv:vec2f) -> vec4f {
   let res=vec2f(textureDimensions(painting));
   let q=uv*res;
@@ -99,6 +127,25 @@ fn packGuide(uv:vec2f) -> vec4f {
   return vec4f(bytes,kind);
 }
 
+// A loaded brush swept down the black ground. Deep overlapping pools
+// drink in the paper grain. Smaller, drier ridges collect at their edges.
+// These coordinates never complete a tile across the recording frame.
+fn blackGround(p:vec2f) -> vec3f {
+  let path=mat2x2f(.95,-.31,.31,.95)*p;
+  let bath=textureSampleLevel(washMap,tileSampler,path*vec2f(.38,.21)+.36,0.)-.5;
+  let turn=path+vec2f(.048,-.053)*bath.rg;
+  let large=textureSampleLevel(washMap,tileSampler,turn*vec2f(.24,.34)+vec2f(.1,.61),0.)-.5;
+  let wet=textureSampleLevel(pigmentMap,tileSampler,turn*vec2f(.54,.39)+vec2f(.53,.14),0.)-.5;
+  let level=large.r+.58*bath.r+wet.r*.23+wet.g*.067;
+  let pool=smoothstep(-.28,.29,level);
+  let tide=1.-smoothstep(.004,.056,abs(level+.096));
+  let bristle=textureSampleLevel(pigmentMap,tileSampler,turn*vec2f(1.1,.28),0.).b-.5;
+  let base=vec3f(.029,.028,.048);
+  let lift=pool*vec3f(.062,.067,.088)+bath.r*vec3f(.041,.019,.029);
+  let deposit=vec3f(.02*tide-.039*bristle-.034*wet.g-.029*large.a);
+  return max(vec3f(.008),base+lift-deposit);
+}
+
 @fragment
 fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
   // The topology view keeps the same camera lens but bypasses all
@@ -107,8 +154,16 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
     if(pos.y>=sheet.size.y){return vec4f(0.);}
     return textureSampleLevel(painting,sceneSampler,refractPage(pos.xy/sheet.size),0.);
   }
+  // Signed coverage is measured from the left (+) or right (-).
+  // Read the posed depth before paint, paper, pen marks or ink distortion.
+  let x=pos.x/sheet.size.x;
+  if(sheet.clay!=0. && select(1.-x,x,sheet.clay>0.)<abs(sheet.clay)) {
+    if(pos.y>=sheet.size.y){return vec4f(0.);}
+    return vec4f(clayAt(refractPage(pos.xy/sheet.size)),0.);
+  }
   if(pos.y>=sheet.size.y) {
-    return packGuide(refractPage((pos.xy-vec2f(0.,sheet.size.y))/sheet.size));
+    let ray=refractPage((pos.xy-vec2f(0.,sheet.size.y))/sheet.size);
+    return packGuide(opticalRay(ray,sceneSampler).xy);
   }
   let uv=pos.xy/sheet.size;
   let paperUV=pos.xy/sheet.size.y;
@@ -116,9 +171,8 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
   let stock=textureSampleLevel(stockMap,tileSampler,paperUV*1.38,0.);
   let tooth=textureSampleLevel(washMap,tileSampler,paperUV*.84,0.)-.5;
   let dry=textureSampleLevel(washMap,tileSampler,paperUV*2.3+vec2f(.816,.57),0.)-.5;
-  let slip=fract(vec2f(.68,.344)*sheet.cel);
-  let loose=textureSampleLevel(washMap,tileSampler,paperUV*.91+slip,0.)-.5;
-  let start=refractPage(uv);
+  let ray=opticalRay(refractPage(uv),sceneSampler);
+  let start=ray.xy;
   let unit=px/sheet.lens.w;
   // Refresh the wet borders independently of the nib and paper edge.
   let wet=textureSampleLevel(pigmentMap,tileSampler,paperUV*.84,0.)-.5;
@@ -152,12 +206,41 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
     let deposit=select(stain*top,lower,all(base.rgb==colorFill.rgb));
     color=deposit*(1.-min(1.,depth)*rim*.059);
   }
-  if(sheet.lineOnly>.5){color=sheet.paper;}
-  // Sharp, moving nib along with a faint broken pencil pass. Both follow
-  // the actual skin geometry and are composited after all the paint.
-  let jitter=tooth.gb*.36+dry.ga*.23+loose.bg*.32;
-  let wiggle=sheet.layers.z*.43*(vec2f(dry.b,tooth.b)+loose.gr*.59);
-  let p=start+unit*sheet.penScale*(sheet.rough*jitter+wiggle);
+  if(ray.z+abs(ray.w)>.001){
+    // Let value show through the reflected wash. Dark water catches
+    // bottle green, blue midtones turn mint and pale paper stays warm.
+    let value=dot(color,vec3f(.25,.64,.11));
+    let mint=mix(vec3f(.26,.492,.383),vec3f(.64,.901,.757),smoothstep(.15,.72,value));
+    let glass=mix(mint,vec3f(.92,.887,.768),smoothstep(.77,.97,value));
+    let warm=smoothstep(.19,.46,color.r-color.b);
+    color=mix(color,glass,ray.z*(1.-.92*warm));
+    let reflected=select(vec3f(.055,.056,.09),vec3f(1.,.99,.95),ray.w>0.);
+    color=mix(color,reflected,abs(ray.w));
+  }
+  let drawing=sheet.lineOnly>.5 || select(1.-x,x,sheet.drawing>0.)<abs(sheet.drawing);
+  if(drawing){color=sheet.paper;}
+  else if(sheet.contactWash>0. && sheet.border.x==0.){color=contactWash(q,color,wet.r);}
+  var grain=sheet.grain;
+  if(!drawing&&sheet.blackWash>0.){
+    let outside=textureLoad(zMap,clamp(vec2i(start*vec2f(textureDimensions(zMap))),vec2i(0),vec2i(textureDimensions(zMap))-1),0)>=1.;
+    if(outside){
+      // Spatial cutouts clear to paper so wet offsets cannot pull a dark
+      // fringe into the unpainted room. Lay ink only behind empty rays.
+      let load=select(1.-smoothstep(.08,.42,max(color.r,max(color.g,color.b))),1.,sheet.leftCut>0.);
+      var keep=1.;
+      if(sheet.leftCut>0.){
+        // Continue the room's world-space cut onto the empty ground at
+        // the depth of the study centre, including pan, zoom and lens shift.
+        let ndc=(start-.5)*vec2f(2.,-2.)*sheet.lens.w;
+        let point=sheet.worldFromClip*vec4f(ndc,sheet.roomDepth,1.);
+        let d=leftDistance(point.xyz/point.w,sheet.leftCut,washMap,tileSampler);
+        // Extend the blank paper under the frayed silhouette.
+        keep=smoothstep(.46,.56,d);
+      }
+      color=mix(color,mix(sheet.paper,blackGround(paperUV)*sheet.blackWash,keep),load);
+      grain*=1.-.68*load*keep;
+    }
+  }
   // Paper drives the overall extent. Retrieve surface data along the
   // same refracted ray as the drawing, independent of pigment offsets.
   let flow=textureSampleLevel(surfaceMap,sceneSampler,start,0.);
@@ -171,7 +254,7 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
     let deckle=tooth.r*.17+dry.b*.065+dry.g*.037+(stock.r-.5)*.026+
                (sweep.b-.5)*.15+(sweep.r-.5)*.099;
     let inset=sheet.border.x;
-    let follow=sheet.layers.w*flow.a;
+    let follow=sheet.layers.z*flow.a;
     let rate=mix(1.,.62+flow.g*.87,follow);
     let edge=1.-.79*inset;
     let advance=(flow.r-.5)*follow*smoothstep(0.,.175,inset);
@@ -188,21 +271,9 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
     color=mix(sheet.paper,color*(1.-.145*pooled*load),opacity);
     inkWeight=mix(opacity,1.,sheet.border.w);
   }
-  let mark=stroke(p);
-  let ghost=stroke(p+unit*sheet.penScale*sheet.layers.z*(vec2f(1.04,1.44)+tooth.rb*3.+loose.rg*1.61));
-  let echo=min(.37,sheet.layers.z*sheet.layers.z*.105)*smoothstep(-.02,.25,dry.b+loose.a*.67);
-  color=color*(1.-ghost.a*echo*inkWeight)+ghost.rgb*echo*inkWeight;
-  // Keep the four-sample coverage premultiplied through the composite.
-  // Tint pen marks gently, retaining dark accents, lettering and gouache.
-  if (mark.a>0.) {
-    let base=mark.rgb/mark.a;
-    let luma=dot(base,vec3f(.22,.68,.1));
-    let tint=sheet.inkTint*smoothstep(.045,.105,luma)*(1.-smoothstep(.26,.5,luma));
-    let stain=penStain(base,color,tint*.76);
-    let keyInk=mix(sheet.paper*.146,sheet.paper,smoothstep(.6,.82,luma));
-    let dryInk=mix(keyInk,stain,select(.76+.24*opacity*flow.b,0.,sheet.lineOnly>.5));
-    color=mix(color,dryInk,mark.a*inkWeight);
-  }
+  // The brightest part of a corneal reflection sits in front of the
+  // swimming ink as well as its pigment. Keep the line study intact.
+  if(!drawing){inkWeight*=1.-smoothstep(.55,.98,ray.w);}
   // Mask the finished painting *and* the weight of the later contour
   // pass. Keeping the depth guide intact prevents an outline at the cut.
   if(sheet.cut.x>0.) {
@@ -218,7 +289,21 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
   let luma=dot(color,vec3f(.25,.64,.11));
   let pulp=(stock.r-.5)*(.106+.094*(1.-luma))+(stock.g-.5)*.039;
   let fiber=vec3f(pulp-stock.a*.32)+vec3f(.072,.024,-.034)*(stock.b-.5);
-  return vec4f(saturate(color+sheet.grain*fiber),inkWeight);
+  if(sheet.paperPickup>0. && !drawing){
+    // More pigment gathers in the tooth of dark washes. Another pass
+    // across the grain adds the finer skips of a nearly dry brush while
+    // leaving the high white of the sheet and unpainted meshes alone.
+    let load=(1.-smoothstep(.77,.985,luma))*flow.b*opacity;
+    let pickup=textureSampleLevel(stockMap,tileSampler,mat2x2f(.81,.59,-.59,.81)*paperUV*1.18+.53,0.);
+    let fibres=textureSampleLevel(stockMap,tileSampler,paperUV.yx*1.79+.17,0.);
+    let salt=(pickup.r-.5)*.85+.2*(pickup.g-.5)+(fibres.b-.5)*.88;
+    let bristle=abs(dry.b)*.61+.18*tooth.g;
+    // Preserve the darkest filled shapes and lift more grains in the
+    // midtones. Keep highlights and blank reserves out of this pass.
+    let detail=(.22-.12*luma+bristle)*salt*smoothstep(.005,.2,luma);
+    color+=grain*sheet.paperPickup*load*(detail+vec3f(.45,.42,.44)*fiber);
+  }
+  return vec4f(saturate(color+grain*fiber),inkWeight);
 }
 `
 
@@ -231,7 +316,8 @@ export async function createPaperPass(device, washMap, stockMap) {
     fragment: { module, entryPoint: 'onPaper', targets: [{ format: 'rgba8unorm' }] },
     primitive: { topology: 'triangle-list' },
   })
-  const params = new Float32Array(52)
+  const worldFromClip=new Matrix4(), roomCenter=new Vector3()
+  const params = new Float32Array(72)
   const buffer = device.createBuffer({
     label: 'Paper settings', size: params.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -241,10 +327,10 @@ export async function createPaperPass(device, washMap, stockMap) {
   const clamp = device.createSampler(linear)
   const wash = washMap.createView()
   const stock = stockMap.createView()
-  let colorInput, depthInput, pigmentInput, group, packed, packedView
+  let colorInput, depthInput, pigmentInput, waterInput, group, packed, packedView
 
-  function bind(painting, depth, marks, flow, [w,h], pigment) {
-    if (pigmentInput === pigment && colorInput === painting && depthInput === depth && packed.width===w && packed.height===2*h) return
+  function bind(painting, depth, marks, flow, [w,h], pigment, water) {
+    if (waterInput === water && pigmentInput === pigment && colorInput === painting && depthInput === depth && packed.width===w && packed.height===2*h) return
     if (packed?.width !== w || packed.height !== h * 2) {
       packed?.destroy()
       packed = device.createTexture({
@@ -255,6 +341,7 @@ export async function createPaperPass(device, washMap, stockMap) {
       })
       packedView = packed.createView()
     }
+    waterInput = water
     pigmentInput = pigment
     colorInput = painting
     depthInput = depth
@@ -272,25 +359,32 @@ export async function createPaperPass(device, washMap, stockMap) {
         { binding: 7, resource: marks.createView() },
         { binding: 8, resource: flow.createView() },
         { binding: 9, resource: pigment },
+        { binding: 10, resource: water },
       ],
     })
   }
 
-  function draw(encoder, painting, depth, marks, flow, settings, camera, cel, paperColor, output, pigment, clipping, edge) {
-    bind(painting, depth, marks, flow, output, pigment)
+  function draw(encoder, painting, depth, marks, flow, settings, camera, paperColor, output, pigment, clipping, edge, water) {
+    bind(painting, depth, marks, flow, output, pigment, water)
     const {theta,barrel,scale,overscan}=lensParameters(settings)
     params.set([
       ...output, camera.near, camera.far,
       paperColor[0], paperColor[1], paperColor[2], settings.lineOnly ? 1 : 0,
-      settings.rough, settings.bleed, settings.grain, cel,
+      settings.bleed, settings.grain,
       2 / camera.projectionMatrix.elements[5], camera.isOrthographicCamera ? 1 : 0,
-      settings.topology ? -1 : clipping===3 ? 1 : 0, settings.lensExtentSq??1,
-      theta,barrel,scale,overscan,settings.underwash,settings.registration,settings.scrawl,settings.surfaces,
+      settings.topology ? -1 : clipping===3 ? 1 : 0, settings.lensExtentSq??1,settings.paperPickup??0,settings.horizon,
+      theta,barrel,scale,overscan,settings.underwash,settings.registration,settings.surfaces,0,
       settings.vignette,settings.torn,settings.softness,Number(settings.keepInk),
     ])
     if(edge)params.set(edge,28)
     const roll=settings.clipRoll*Math.PI/180
-    params.set([Math.cos(roll),Math.sin(roll),Number(!!edge&&settings.clipProfile),settings.clipRough,settings.bottomCut,settings.inkTint,settings.penScale],44)
+    params.set([Math.cos(roll),Math.sin(roll),Number(!!edge&&settings.clipProfile),settings.clipRough,settings.bottomCut,
+      settings.clay??0,settings.drawing??0,settings.dark?settings.blackWash:0,settings.leftCut??0],44)
+    params.set([settings.contactWash??0,settings.contactRadius??0],54)
+    if(params[52]){
+      params[53]=roomCenter.set(0,2,0).project(camera).z
+      worldFromClip.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse).toArray(params,56)
+    }
     device.queue.writeBuffer(buffer, 0, params)
     const pass = encoder.beginRenderPass({
       label: 'Paper and ink guide',

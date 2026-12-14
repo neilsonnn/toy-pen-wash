@@ -88,9 +88,13 @@ fn filbert(input:Vertex, off:vec2f, strategy:u32, marks:vec4f) -> vec4f {
 // A broad first pass with a loaded brush. Use smaller pools to break
 // the large wet fronts, then let a thin rim of pigment settle at the lip.
 fn backwash(input:Vertex, offset:vec2f, marks:vec4f, base:vec3f) -> vec3f {
-  let pools=meshWash(input,offset.yx+.36,.48)-.5;
+  // Reduce the stamp rate on uninterrupted runs of architecture.
+  // Size is measured in bind space so distant slabs retain their washes.
+  let extent=smoothstep(.72,3.8,input.span);
+  let scale=1./(1.+extent*1.9);
+  let pools=meshWash(input,offset.yx+.36,.48*scale)-.5;
   let warp=pools.rg*.071+marks.bg*.009;
-  let broad=meshWash(input,offset+warp,.169)-.5;
+  let broad=meshWash(input,offset+warp,.169*scale)-.5;
   let level=broad.r+.48*pools.r+.31*broad.b+.19*marks.g;
   let edge=abs(level+.044);
   let rim=1.-smoothstep(.001,.024,edge);
@@ -146,7 +150,15 @@ fn wash(input: Vertex) -> Deposit {
   // Reserve a narrow band in the depth guide around the cut. Otherwise
   // the discontinuity against whatever lies behind it would get a nib.
   let cutLip=distanceToCut<=2.25*fwidth(distanceToCut)+.00075;
-  if(distanceToCut<0.){discard;}
+  if(distanceToCut<0.){
+    // A portrait on bare paper can keep the front surface's depth.
+    // From below, this hides the inside of the bust and the far seams.
+    // Zero nib pressure, coverage and surface alpha leave just the sheet.
+    if(frame.clip.x==2.){
+      return Deposit(vec4f(frame.paper.rgb,0.),vec4f(.5,.5,0.,0.));
+    }
+    discard;
+  }
   let region = u32(draw.dark.w);
   let environment = region >= 4u;
   let light = select(frame.key, frame.fill, environment);
@@ -188,7 +200,7 @@ fn wash(input: Vertex) -> Deposit {
 
   // A sculpted underwash follows the mesh through skinning. It changes
   // pigment only, leaving depth and the pen's silhouette guide untouched.
-  col = mix(col, draw.dark.xyz, saturate(input.undertone));
+  if(draw.glaze.w<0.){col=mix(col,draw.dark.xyz,saturate(input.undertone));}
   if (draw.accent.w + draw.reflected.w > 0.) {
     // An anatomical stain under a second, broken-edged reflected wash.
     // Reflect the neighbouring pigment in the shadow without painting an
@@ -205,31 +217,58 @@ fn wash(input: Vertex) -> Deposit {
     let reflected=col*(vec3f(.18)+.76*draw.reflected.rgb);
     col=mix(col,reflected,front*amount)*(1.-.075*wet*amount);
   }
+  // A second brush can deposit colour or lift pigment towards paper.
+  // This signed mask is in the same skinning chart as both earlier coats.
+  if(draw.glaze.w>0.){
+    let stain=select(frame.paper.rgb,draw.glaze.rgb,input.undertone>0.);
+    let amount=abs(input.undertone)*draw.glaze.w*(1.+.19*tooth);
+    col=mix(col,stain,saturate(amount));
+  }
   let H = washDirection(V + light.xyz);
   let shine = dot(H, N) + rough * tooth * 0.45;
   let band = smoothstep(0.954, 0.974, shine + clamp(glint.w - 1.0, -0.6, 1.0) * 0.061);
   let rim = bands.z * smoothstep(0.77, 0.94, 1.0 - max(dot(N, V), 0.0) + tooth * rough);
   let broken = smoothstep(-0.21, 0.12, marks.b + marks.g * 0.7 + marks.a * 0.8);
-  let dab = saturate((band * (0.41 + 0.59 * broken) + rim * 0.69) * glint.w * draw.bright.w);
+  var dab = saturate((band * (0.41 + 0.59 * broken) + rim * 0.69) * glint.w * draw.bright.w);
+  if(region==1u && draw.turn.w>0.) {
+    let comb=hairLight(input.rest,input.uv,dot(N,H),marks);
+    dab=mix(dab,.19*dab+comb*glint.w,saturate(draw.fit.w));
+  }
   col = mix(col, mix(draw.bright.xyz, glint.xyz, 0.26), dab);
+
+  // The cool return inside the bangs catches light as the lock turns.
+  // Its reverse loses most of the blue and reads as part of the dark mass.
+  if(region==1u&&(draw.turn.w==REI_TURN||draw.turn.w==REI_TEMPLE)){
+    let lining=smoothstep(.29,.49,lum);
+    let roll=1.-smoothstep(-.63,.49,draw.turn.x);
+    col*=mix(vec3f(1.),vec3f(.29,.32,.4),saturate(lining*roll*draw.fit.w));
+  }
 
   // Station daylight spans the floor, conduit, posters and wall continuously.
   if (frame.mode.z == 1.0 && region == 4u) {
     let p = input.world;
     let slide = 0.15 * sin(frame.screen.z * 0.47);
-    let d = length(vec2f((p.z + 2.88 - slide) * 0.82, p.y + 0.46));
+    let d = length(vec2f((p.z + 2.76 - slide - 0.125 * (p.x + 2.4)) * 0.82, p.y + 0.46));
     let sun = (1.0 - smoothstep(2.58, 2.62, d + rough * tooth * 0.26))
             * (1.0 - smoothstep(0.68, 0.72, p.x));
-    let cool = exp(-0.34 * length((p - vec3f(-3.0, 0.3, -15.0)) * vec3f(2.0, 2.0, 1.0)));
+    let cool = exp(-0.34 * length((p - vec3f(-3.9, 0.2, -20.5)) * vec3f(2.0, 2.0, 1.0)));
     col += vec3f(0.07, 0.15, 0.20) * cool;
+    let apron=exp(-.36*pow(abs(p.z+6.0),2.))*(1.-smoothstep(.01,.11,abs(p.y)));
+    col=mix(col,col*vec3f(.80,.87,.96)+vec3f(.014,.038,.071),apron);
     let lit = col * vec3f(1.41, 1.35, 1.23) + vec3f(0.265, 0.241, 0.218);
     col = mix(col, min(vec3f(0.988, 0.963, 0.935), lit), sun * 0.91);
     col *= 1.0 - 0.29 * smoothstep(18.0, 35.0, -p.z);
   }
+  var contact=1.;
   if (region == 5u) { col = draw.base.xyz; }
-  else if (frame.lighting.x>=2.) { col=roomLight(input,N,V,marks,region); }
+  else if (frame.lighting.x>=2.) {
+    let room=roomLight(input,N,V,marks,region);
+    col=room.rgb;
+    contact=room.a;
+  }
   else if (frame.lighting.y>0.) { col=castWash(col,input.world,marks,N,region); }
 
+  let firstCoat=col;
   let pigment = dot(marks, vec4f(0.28, 0.25, 0.19, 0.12));
   let skip = smoothstep(0.185, 0.42, marks.a + marks.g * 0.31);
   let absorption = pigment * (0.38 + 0.34 * lum) + skip * (0.062 + 0.047 * lum);
@@ -268,7 +307,16 @@ fn wash(input: Vertex) -> Deposit {
   }
   if(region==4u && frame.flow.w>0. && input.span>.11) {
     let load=smoothstep(.11,.62,input.span)*(1.-lum*.5);
-    col+=frame.style.x*frame.flow.w*load*backwash(input,off,marks,draw.base.rgb);
+    let black=1.-smoothstep(.15,.34,lum);
+    let big=smoothstep(.48,1.55,input.span);
+    let shadowWash=black*big;
+    let quiet=select(.43,.83,frame.mode.z==1.);
+    col=mix(col,firstCoat,quiet*shadowWash);
+    let broad=backwash(input,off,marks,draw.base.rgb);
+    col+=frame.style.x*frame.flow.w*load*(1.-quiet*shadowWash*.7)*broad;
+  }
+  if(frame.mode.z==2. && region==4u) {
+    col=nightStation(input,firstCoat,col,lum);
   }
   // Fine grains of suspended pigment separate from the broad stain.
   // Only painted skin and cloth take this layer. The paper stays untouched.
@@ -283,6 +331,7 @@ fn wash(input: Vertex) -> Deposit {
     let crystal=.222*salt+.147*marks.a+.16*(smoothstep(.177,.427,salt)-.052);
     col+=frame.optics.w*frame.style.x*crystal*select(1.,1.47,soft && region==2u);
   }
+  if(frame.lighting.x==1.){col=alleyWash(input,firstCoat,col,marks,region,lum);}
   col = washGrade(saturate(col), u32(frame.mode.y));
 
   // Authored and interactive reserves use the same pre-skinning coordinate
@@ -291,7 +340,7 @@ fn wash(input: Vertex) -> Deposit {
   let follow=frame.flow.x;
   var field=vec2f(0.);
   var edge=vec2f(.5);
-  if(follow>0. && (frame.flow.z>0.||frame.plane.w>0.||frame.blank[1].z>0.||draw.info.w==2.||draw.reserve.w>0.)){
+  if(follow>0. && (frame.flow.z>0.||frame.room.w>0.||frame.plane.w>0.||frame.blank[1].z>0.||draw.info.w==2.||draw.reserve.w>0.)){
     field=capillary(input);
     if(frame.flow.z>0.){edge=edgeFlow(input,field);}
   }
@@ -299,6 +348,17 @@ fn wash(input: Vertex) -> Deposit {
   if (draw.reserve.w > 0.0 && frame.mask.x>0.5) {
     let ratio = distance(input.rest, draw.reserve.xyz) / draw.reserve.w;
     hole = 1.0 - smoothstep(0.96, 1.0, ratio + tooth * 0.17 + spread*3.);
+  }
+  if(draw.reserve.w<0.) {
+    // Lift only the colour on the figure. A little dry grain from the
+    // unposed surface keeps the boundary attached through camera moves.
+    let height=(input.world.y-draw.reserve.x-input.world.z*draw.reserve.y)/draw.reserve.z;
+    if(height<14.){
+      let p=input.rest*frame.mode.w;
+      let fibres=textureSampleLevel(washMap,washSampler,p.xz*2.7+p.y*.31,0.).rg-.5;
+      let lip=height+dot(fibres,vec2f(18.,8.))+sin(p.x*48.+p.z*7.)*2.3;
+      hole=1.-smoothstep(-1.9,1.1,lip);
+    }
   }
   if(draw.info.w==2. && frame.mask.x>0.5) {
     // A sloping garment edge defined on the unposed jacket, or a fixed
@@ -326,6 +386,16 @@ fn wash(input: Vertex) -> Deposit {
     let reveal=dist+spread+marks.r*.027+marks.g*.019+marks.a*.009;
     hole=max(hole,1.-smoothstep(-.005,.006,reveal));
   }
+  if(frame.room.w>0.){
+    // A world-space wash front crosses seams and passes over moving bodies.
+    // Smaller capillary pockets depend on each receiving surface.
+    let p=input.world;
+    let limit=mix(-3.2,.66,frame.room.w);
+    let pool=leftEdge(p,washMap,washSampler,.73);
+    let dist=p.x-limit-.09*p.z+pool+spread*1.8+.14*sin(3.3*p.y+1.8*p.z);
+    let bare=1.-smoothstep(-.025,.025,dist);
+    hole=max(hole,bare);
+  }
   let blank = frame.blank[region / 4u][region % 4u];
   let missing = max(max(blank, draw.info.y*frame.mask.x), max(frame.paper.w, hole));
   // Leave coverage on the receiving surface. Glazes and light sprites
@@ -334,10 +404,33 @@ fn wash(input: Vertex) -> Deposit {
   // A completely lifted deposit also needs blank RGB. Bilinear filtering
   // otherwise pulls hidden jacket blue into the edge of the paper.
   col=mix(frame.paper.rgb,col,smoothstep(0.,.04,coverage));
-  // Ease the pen across overlapping paper reserves. Restoring paint
-  // brings the full geometric seam back, even in line-art preview.
-  let seam=mix(.5,draw.base.w,frame.mask.x*max(draw.info.y,hole));
-  return Deposit(vec4f(saturate(col),seam),vec4f(edge,coverage,select(1.,.25,cutLip)));
+  // Local overlap pressure also applies on painted surfaces, e.g. the
+  // return of a sliding lid into the face. For a reserved garment the
+  // light pressure belongs to the unpainted area alone.
+  let reserved=draw.info.y>0. || draw.reserve.w>0. || draw.info.w==2.;
+  var seam=mix(.5,draw.base.w,select(1.,frame.mask.x*max(draw.info.y,hole),reserved));
+  // Let the two fields of pink meet across the throat in three-quarter
+  // view. Recover the line under the mandible on a low or profile shot.
+  if(draw.turn.w==MINA_ORBIT){
+    let jaw=1.-smoothstep(-107.,-73.,input.rest.y-draw.fit.y);
+    let profile=smoothstep(.77,.98,abs(draw.turn.x));
+    let below=smoothstep(.24,.69,-draw.turn.y);
+    seam=mix(seam,.42,jaw*max(profile,below));
+  }
+  // Without a paper vignette, RG can carry the smooth posed normal
+  // for the clay pass. Octahedral packing also covers perspective silhouettes.
+  if(frame.flow.z==0.){
+    let oct=N.xy/max(dot(abs(N),vec3f(1.)),1e-6);
+    let folded=(1.-abs(oct.yx))*select(vec2f(-1.),vec2f(1.),oct>=vec2f(0.));
+    edge=.5+.5*select(oct,folded,N.z<0.);
+  }
+  // .25 still marks a cut. When the paper vignette is off, the upper
+  // half of alpha can carry analytic contact in addition to the normal.
+  // .375 tags anatomical surfaces for the optional contact glaze.
+  // Include rigid head-mounted skin as well as the skinned body.
+  let figure=(draw.params.x>.5 || region==0u) && frame.flow.z==0. && frame.lighting.x<2.;
+  let wetEdge=select(select(1.,.5+.5*contact,frame.flow.z==0.),.375,figure);
+  return Deposit(vec4f(saturate(col),seam),vec4f(edge,coverage,select(wetEdge,.25,cutLip)));
 }
 
 @group(2) @binding(3) var lightDepth:texture_depth_2d;
@@ -358,7 +451,7 @@ fn castWash(c:vec3f,world:vec3f,marks:vec4f,normal:vec3f,region:u32)->vec3f {
     let cool=1.-smoothstep(41.,186.,length(lamp));
     let kiosk=1.-smoothstep(60.,202.,distance(world,vec3f(-132.,111.,-472.)));
     let door=1.-smoothstep(4.,129.,distance(world,vec3f(54.,132.,-363.)));
-    let facing=dot(normal,normalize((frame.view*vec4f(normalize(lamp),0.)).xyz));
+    let facing=dot(normal,normalize((draw.view*vec4f(normalize(lamp),0.)).xyz));
     let highlight=smoothstep(.24,.57,facing+marks.g*.27)*cool;
     color*=mix(vec3f(.77,.82,.92),vec3f(.99,1.04,1.07),cool);
     color+=vec3f(.08,.116,.109)*highlight;

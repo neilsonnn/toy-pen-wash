@@ -3,13 +3,21 @@ dist/
 .DS_Store
 *.log
 
-# Keep source paintings, extra studies, and render exports local.
+# Only bundle the reference JPEGs linked from the studio.
 /.checkpoints/
 /proofs/
 /reference/*
 !/reference/at-the-bar.jpg
 !/reference/black-dress.jpg
 !/reference/black-suit.jpg
+!/reference/blue-boss.jpg
+!/reference/blue-hour.jpg
+!/reference/commando.jpg
+!/reference/curbside.jpg
+!/reference/cloud-sea.jpg
+!/reference/fish-eye.jpg
+!/reference/last-train.jpg
 !/reference/mob-boss.jpg
 !/reference/night-out.jpg
 !/reference/subway-platform.jpg
+!/reference/uphill.jpg

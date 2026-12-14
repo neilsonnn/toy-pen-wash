@@ -25,7 +25,7 @@ function checkSkin(mesh, boneCount) {
   }
 }
 
-function checkCast(scene,update,actors,boneCount){
+function checkCast(scene,update,actors,boneCount,{held=false}={}){
   const rigs=new Map()
   const buffers=new Set()
   scene.traverse(o=>{
@@ -56,6 +56,7 @@ function checkCast(scene,update,actors,boneCount){
       const values=rig.bones.flatMap(b=>b.matrixWorld.elements)
       assert(values.every(Number.isFinite))
       if(t===0)start.set(rig,values)
+      else if(held)assert.deepEqual(values,start.get(rig),'The reference pose moved at '+t)
       else assert.notDeepEqual(values,start.get(rig),'Every actor should move')
       for(const mesh of meshes){
         const count=mesh.geometry.attributes.position.count
@@ -69,9 +70,9 @@ function checkCast(scene,update,actors,boneCount){
   return [...rigs.values()].map(meshes=>new Set(meshes.map(m=>m.geometry)))
 }
 
-test('three boss performances share geometry but have independent 47-bone rigs',()=>{
+test('three boss portraits hold their poses on independent 48-bone rigs with shared geometry',()=>{
   const {scene,update}=createBoss()
-  const [first,...copies]=checkCast(scene,update,3,47)
+  const [first,...copies]=checkCast(scene,update,3,48,{held:true})
   for(const copy of copies){
     assert.equal(copy.size,first.size)
     for(const buffer of first)assert(copy.has(buffer),'The same geometry must be reused by identity')
@@ -115,7 +116,8 @@ test('a larger sensor keeps the original rays and extends smoothly past its corn
     // Fractions of the viewport covered by the centered original.
     const fraction=new Vector2(Math.min(1,reference/aspect),Math.min(1,aspect/reference))
     const lensExtentSq=(aspect**2+1)/((aspect*fraction.x)**2+fraction.y**2)
-    for(const style of [{fisheye:40,distortion:.035},{fisheye:65,distortion:.42},{distortion:-.2,framing:1.55}]){
+    for(const style of [{fisheye:40,distortion:.035},{fisheye:65,distortion:.42},{distortion:-.2,framing:1.55},
+      {fisheye:64,distortion:.33,framing:1.015,horizon:.145},{horizon:.32}]){
       const extended={...style,lensExtentSq}
       const {overscan}=lensParameters(extended)
       for(const p of [new Vector2(1,1),new Vector2(-.68,.41),new Vector2(0,-1)]){

@@ -1,3 +1,5 @@
+import { markDelayed } from './orbit-cards.js'
+import { characterTime } from './character-time.js'
 // Figure 01. Coordinates in drawing units (the standing figure is ~900 units high).
 // The tailor works in bind space. Batch all the little cuts, hatching, etc. by
 // pigment, then share the resulting skin buffers across both performances.
@@ -551,19 +553,22 @@ function pose(model,portrait){
   const rests={}
   for(const [name,b] of Object.entries(bones))rests[name]=b.quaternion.clone()
   const move=(name,y=0,x=0,z=0)=>bones[name].quaternion.copy(rests[name]).multiply(Q(y,x,z))
-  return t=>{
+  return (t,hand,eyes)=>{
+    const eye=eyes+(portrait?2.51:0)
     const ti=t+(portrait?2.51:0)
+    const wrist=hand+(portrait?2.51:0)
+    const arm=sin(wrist*1.67)+.2*sin(wrist*3.34)
     const inhale=sin(ti*1.67)+.2*sin(ti*3.34)
     const turn=sin(.67*ti)*.047+sin(1.37*ti)*.023
-    const blink=1-.966*Math.exp(-1 * (((ti%4.17)-1.02)/.073)**2) - .94*Math.exp(-1 * (((ti%8.34)-7.51)/.078)**2)
+    const blink=1-.966*Math.exp(-1 * (((eye%4.17)-1.02)/.073)**2) - .94*Math.exp(-1 * (((eye%8.34)-7.51)/.078)**2)
     move('Chest',.005*sin(.79*ti),-.008*inhale,.003*sin(1.2*ti))
     move('Neck',.24*turn,.009*inhale)
     move('Head',turn,.015*sin(ti*1.36)+.011*sin(ti*.64),.012*sin(ti*.57))
     for(const s of sides) {
       bones['Lid'+s].scale.y=blink
-      move('Upper arm'+s,0,.007*inhale,-s*.006*inhale)
-      move('Wrist'+s,.036*sin(1.24*ti),.032*sin(1.39*ti))
-      for(let i=0;i<4;i++)move('Tip'+s+'_'+i,0,.063*sin(ti*1.47+.34*i))
+      move('Upper arm'+s,0,.007*arm,-s*.006*arm)
+      move('Wrist'+s,.036*sin(1.24*wrist),.032*sin(1.39*wrist))
+      for(let i=0;i<4;i++)move('Tip'+s+'_'+i,0,.063*sin(wrist*1.47+.34*i))
     }
     if(!portrait)move('Ankle1',0,.062*sin(ti*2.06)+.022*sin(ti*4.12))
   }
@@ -626,6 +631,11 @@ export function createSuit(){
   standing.traverse(o=>{if(o.isSkinnedMesh)o.skeleton=skeleton})
   const sit=pose(seated,false)
   const turn=pose(standing,true)
+  for(const actor of [seated,standing])markDelayed(actor,actor.getObjectByName('Head'))
   scene.add(seated,standing,foldingChair(m))
-  return {scene,camera,target,update(t){sit(t);turn(t)}}
+  return {scene,camera,target,update(t,dt,settings){
+    const {body,hand,eyes}=characterTime(t,settings)
+    sit(body,hand,eyes)
+    turn(body,hand,eyes)
+  }}
 }

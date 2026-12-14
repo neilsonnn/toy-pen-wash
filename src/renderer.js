@@ -3,18 +3,25 @@ import cut from './cut.wgsl?raw'
 import { brushRecipe } from './brushes.js'
 import * as T from 'three'
 import { makeSheets } from './paper.js'
-import { createWashCycle, washExposure } from './wash-cycle.js'
+import { createWashCycle } from './wash-cycle.js'
+import { createCardView,delayedRoot } from './orbit-cards.js'
 import { createMotionWash } from './moving-wash.js'
 import repaint from './repaint.wgsl?raw'
 import { lensParameters } from './lens.js'
-import { writeSurfaceAnchors, writeStrokeAxes } from './surfaces.js'
+import { writeSurfaceAnchors, writeStrokeAxes, writeStrokePaths } from './surfaces.js'
+import { figureReserve } from './reserve.js'
 import { setPaint } from './paint.js'
 import { createGpuInk } from './gpu-ink.js'
 import { createPaperPass } from './paper-pass.js'
 import bindings from './bindings.wgsl?raw'
+import { portraitConstants } from './portrait-view.js'
+import portrait from './portrait.wgsl?raw'
 import mesh from './mesh.wgsl?raw'
 import wash from './wash.wgsl?raw'
+import water from './water.wgsl?raw'
 import cornell from './cornell.wgsl?raw'
+import nightWash from './night.wgsl?raw'
+import lastTrain from './last-train.wgsl?raw'
 import topology from './topology.wgsl?raw'
 
 // A narrow Three.js renderer for our scene graph. The exact same buffers
@@ -53,8 +60,9 @@ function uploadMesh(device,geometry) {
   }
   // Use the same morph channel as the pose-dependent pen drawings.
   // Other morphs (the blinking lids in particular) retain their own axes.
-  const nib=writeStrokeAxes(geometry,data,14,vertexStride)
+  const nib=writeStrokeAxes(geometry,data,14,vertexStride,21)
   writeSurfaceAnchors(geometry,data,17,vertexStride,25)
+  if(nib)writeStrokePaths(geometry,data,vertexStride,14,17,25)
   function buffer(array,usage) {
     const gpu=device.createBuffer({size:Math.ceil(array.byteLength/4)*4,usage,mappedAtCreation:true})
     new array.constructor(gpu.getMappedRange()).set(array)
@@ -102,14 +110,14 @@ function inkDepthPipeline(device) {
   return device.createRenderPipelineAsync({
     label:'Copy surface depth for pen',layout:'auto',
     vertex:{module,entryPoint:'page'},
-    fragment:{module,entryPoint:'depth',targets:[{format:'rgba8unorm',writeMask:0}]},
+    fragment:{module,entryPoint:'depth',targets:[{format:'rgba8unorm',writeMask:0},{format:'r8unorm',writeMask:0}]},
     multisample:{count:inkSamples},
     depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'always'}
   })
 }
 
 async function makePipelines(device,layouts) {
-  const module=device.createShaderModule({label:'Three mesh, pigment and light',code:[bindings,cut,mesh,wash,cornell,topology].join('\n')})
+  const module=device.createShaderModule({label:'Three mesh, pigment and light',code:[bindings,cut,portraitConstants,portrait,mesh,wash,water,cornell,lastTrain,nightWash,topology].join('\n')})
   const errors=(await module.getCompilationInfo()).messages.filter(m=>m.type==='error')
   if(errors.length)throw Error(errors.map(m=>m.lineNum+' '+m.message).join('\n'))
   const vertex={module,entryPoint:'mesh',buffers:[{arrayStride:vertexStride*4,attributes:[
@@ -128,19 +136,22 @@ async function makePipelines(device,layouts) {
     const target={format:'rgba8unorm'}
     if(glaze)target.writeMask=GPUColorWrite.RED|GPUColorWrite.GREEN|GPUColorWrite.BLUE
     if(additive)target.blend={
-      color:{operation:'add',srcFactor:'one',dstFactor:'one'},
+      color:{operation:'add',srcFactor:'one',dstFactor:'one-minus-src-alpha'},
       alpha:{operation:'add',srcFactor:'zero',dstFactor:'one'}
     }
     const targets=[target]
+    if(entryPoint==='drawing'||entryPoint==='lettering')targets.push({format:'r8unorm'})
     if(entryPoint==='wash'||additive)targets.push({format:'rgba8unorm',writeMask:additive||glaze?0:GPUColorWrite.ALL})
     return device.createRenderPipelineAsync({
       label:entryPoint,vertex,
       multisample:{count:entryPoint==='drawing'||entryPoint==='lettering'?inkSamples:1},
       layout:device.createPipelineLayout({bindGroupLayouts:entryPoint==='wash'?[layouts[0],layouts[1],layouts[3]]:
-        entryPoint==='drawing'?layouts.slice(0,2):layouts.slice(0,3)}),
+        entryPoint==='drawing'||entryPoint==='waterSurface'?layouts.slice(0,2):layouts.slice(0,3)}),
       fragment:{module,entryPoint,targets},
-      primitive:{topology:'triangle-list',cullMode:'none'},
-      depthStencil:{format:'depth32float',depthWriteEnabled:!additive&&!glaze,depthCompare:'less-equal'}
+      // Only the near interface refracts. The far side of a clear globe
+      // would otherwise overwrite it in the displacement texture.
+      primitive:{topology:'triangle-list',cullMode:entryPoint==='waterSurface'?'back':'none'},
+      depthStencil:{format:'depth32float',depthWriteEnabled:!additive&&!glaze&&entryPoint!=='waterSurface',depthCompare:'less-equal'}
     })
   }
   const cast=device.createRenderPipelineAsync({
@@ -157,7 +168,7 @@ async function makePipelines(device,layouts) {
     primitive:{topology:'triangle-list',cullMode:'none'},
     depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'less-equal'}
   })
-  return Promise.all([pipeline('wash'),pipeline('lightSprite',true),pipeline('drawing'),pipeline('lettering'),cast,pipeline('wash',false,true),wire])
+  return Promise.all([pipeline('wash'),pipeline('lightSprite',true),pipeline('drawing'),pipeline('lettering'),cast,pipeline('wash',false,true),wire,pipeline('waterSurface')])
 }
 
 export async function makeRenderer(canvas,onLoss) {
@@ -191,7 +202,7 @@ export async function makeRenderer(canvas,onLoss) {
   function buffer(size,usage=GPUBufferUsage.UNIFORM){
     return device.createBuffer({size,usage:usage|GPUBufferUsage.COPY_DST})
   }
-  const frame=new Float32Array(368), globals=buffer(frame.byteLength)
+  const frame=new Float32Array(392), globals=buffer(frame.byteLength)
   const fixed=washMap.createView()
   const surfaceBindings=view=>({view,common:bind(0,{buffer:globals},fixed,repeat,view)})
   const staticWash=surfaceBindings(fixed)
@@ -214,20 +225,27 @@ export async function makeRenderer(canvas,onLoss) {
   const softbox=new T.OrthographicCamera(-1650,1650,1400,-1400,10,11800)
   const meshes=new WeakMap(),rigs=new WeakMap(),decals=new WeakMap()
   const alignment=device.limits.minUniformBufferOffsetAlignment
-  const stride=Math.ceil(320/alignment)*alignment
+  const drawBytes=112*4
+  const stride=Math.ceil(drawBytes/alignment)*alignment
   const capacity=2048
   const records=new Float32Array(capacity*stride/4)
   const draws=buffer(records.byteLength)
   const noLayers=new Float32Array(8)
-  const drawUniform={buffer:draws,size:320}
+  const noGlaze=[0,0,0,-1]
+  const drawUniform={buffer:draws,size:drawBytes}
   const rigid=bind(1,drawUniform,{buffer:buffer(64,GPUBufferUsage.STORAGE)})
   const matrix=new T.Matrix4(),normal=new T.Matrix4(),localBone=new T.Matrix4()
   const rgb=new T.Color()
+  const cards=createCardView()
   const cuts=createCutFrames()
-  let lowerEdge
-  let painting,marks,flow,flowView,depth,colorView,inkView,zView,paperColor,frameId=0,exposure=0
+  let lowerEdge,figureEdge,counter
+  let painting,marks,flow,flowView,depth,colorView,inkView,zView,paperColor,frameId=0
+  // Dry scenes bind one empty texel and never run the water pass.
+  const dry=device.createTexture({size:[1,1],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}).createView()
+  let refraction,waterView
+  const springs=[],contact=new T.Vector3()
 
-  let penSamples,penDepth,inkPass,inkSurface
+  let penSamples,penDepth,fillSamples,fills,fillView,inkPass,inkSurface
   let output=[1,1],overscan=1
   function resize(w,h){
     const dpr=Math.min(Math.max(window.devicePixelRatio,1.52),2.5,2280/w,3328/h)
@@ -242,24 +260,34 @@ export async function makeRenderer(canvas,onLoss) {
     painting?.destroy()
     depth?.destroy()
     marks?.destroy()
+    fills?.destroy()
     flow?.destroy()
+    refraction?.destroy()
+    refraction=waterView=null
     painting=device.createTexture({label:'Pigments + overlap pressure',size:[width,height],format:'rgba8unorm',usage})
     depth=device.createTexture({label:'Silhouette depth',size:[width,height],format:'depth32float',usage})
     marks=device.createTexture({label:'Hand-drawn marks',size:[width,height],format:'rgba8unorm',usage})
+    fills=device.createTexture({label:'Solid ink coverage',size:[width,height],format:'r8unorm',usage})
+    fillView=fills.createView()
     flow=device.createTexture({label:'Surface flow and reserves',size:[width,height],format:'rgba8unorm',usage})
     flowView=flow.createView()
     inkView=marks.createView()
     colorView=painting.createView()
     zView=depth.createView()
     penSamples?.destroy()
+    fillSamples?.destroy()
     penDepth?.destroy()
     const transient={size:[width,height],sampleCount:inkSamples,usage:GPUTextureUsage.RENDER_ATTACHMENT}
     penSamples=device.createTexture({...transient,label:'Pen coverage',format:'rgba8unorm'})
+    fillSamples=device.createTexture({...transient,label:'Solid ink samples',format:'r8unorm'})
     penDepth=device.createTexture({...transient,label:'Pen depth',format:'depth32float'})
     inkSurface=device.createBindGroup({layout:seedInk.getBindGroupLayout(0),entries:[{binding:0,resource:zView}]})
     inkPass={
       label:'Tapered pen strokes',
-      colorAttachments:[{view:penSamples.createView(),resolveTarget:inkView,clearValue:[0,0,0,0],loadOp:'clear',storeOp:'discard'}],
+      colorAttachments:[
+        {view:penSamples.createView(),resolveTarget:inkView,clearValue:[0,0,0,0],loadOp:'clear',storeOp:'discard'},
+        {view:fillSamples.createView(),resolveTarget:fillView,clearValue:[0,0,0,0],loadOp:'clear',storeOp:'discard'},
+      ],
       depthStencilAttachment:{view:penDepth.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}
     }
     frame[32]=width
@@ -267,6 +295,8 @@ export async function makeRenderer(canvas,onLoss) {
   }
   function apply(settings,study){
     lowerEdge=study.lowerEdge
+    counter=study.id==='bar'
+    figureEdge=settings.authored?figureReserve(study):null
     cuts.prepare(study,settings)
     frame.set([0,settings.bottomCut,settings.clipRough,Number(!!lowerEdge&&settings.clipProfile)],344)
     if(lowerEdge)frame.set(lowerEdge,348)
@@ -321,34 +351,44 @@ export async function makeRenderer(canvas,onLoss) {
     pass.setBindGroup(2,buffers.triangles)
     pass.draw(buffers.count)
   }
-  function render({scene,camera,lab},time,settings,solo=false,zoom=camera.zoom) {
+  function render({scene,camera,lab,loopSeconds=12,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom){
     frameId++
-    exposure=washExposure(time,settings.redraw,exposure)
-    const cel=exposure%12
     const wire=settings.topology
+    // The isolated clay turntable shows the exact skinned surface.
+    // Keep drawing corrections in the painted view and comparison wipes.
+    const rawClay=solo&&Math.abs(settings.clay)===1
+    frame[241]=rawClay?0:settings.warp??0
     const clipping=clipMode(settings,solo)
-    frame[344]=Number(clipping===1||clipping===2)
-    const onMesh=settings.strategy===2
+    frame[339]=lab&&!wire?settings.unpaint:0
+    frame[366]=lab&&!wire?settings.leftCut:0
+    frame[367]=wire||rawClay?0:settings.redrawOffset*settings.penScale
+    frame[344]=clipping===1||clipping===2 ? (sealCut?2:1) : 0
+    const animatedWash=settings.strategy!==0
     scene.updateMatrixWorld(true)
     camera.updateMatrixWorld(true)
+    cards.begin(camera,redraw,settings.cardLock)
+    cards.projection.toArray(frame,368)
     camera.matrixWorldInverse.toArray(frame,0)
     camera.projectionMatrix.toArray(frame,16)
     frame[34]=time
     frame[35]=cel
     frame[79]=Number(Boolean(camera.isOrthographicCamera))
-    const bg=wire?[.95,.958,.97]:scene.background&&!frame[344]?rgb.copy(scene.background).convertLinearToSRGB().toArray():paperColor
+    const bg=wire?[.95,.958,.97]:scene.background&&!frame[344]&&!frame[366]?rgb.copy(scene.background).convertLinearToSRGB().toArray():paperColor
     const encoder=device.createCommandEncoder({label:'Watercolor exposure'})
-    const ordered=[[],[],[],[],[],[]]
+    const ordered=[[],[],[],[],[],[],[],[]]
+    springs.length=0
     const needed=new Set()
     scene.traverseVisible(o=>{
+      if(o.userData.ripple!=null)springs[o.userData.ripple]=o
       if(!o.isMesh&&!o.isSprite)return
       const m=o.material
-      const kind=m.userData.glaze?5:m.transparent?1:m.map?3:m.userData.pigment[15]===1?2:0
+      const kind=m.userData.water?7:m.userData.glaze?5:m.transparent?1:m.map?3:m.userData.pigment[15]===1?2:0
+      if(kind===7&&(!settings.water||rawClay||wire))return
       ordered[kind].push(o)
       // Track the last moving exposure even while inspecting topology.
       // A solid may come to rest before the paint is shown again.
-      if(onMesh&&(kind===0||kind===5)){
-        const stamp=sampleMotion(o,exposure,frame[39],settings.redraw>0)
+      if(animatedWash&&(kind===0||kind===5)){
+        const stamp=settings.cardOrbit||settings.cameraRedraw||settings.refresh24?timing.base:sampleMotion(o,timing.motion,frame[39],settings.redraw>0,timing.base)
         if(!wire){
           deposits.set(o,stamp)
           needed.add(stamp)
@@ -357,13 +397,12 @@ export async function makeRenderer(canvas,onLoss) {
     })
     let sheetWash=staticWash
     if(!wire){
-      // Only the screen-space pigment mode refreshes the entire sheet.
-      const stamped=frame[340]!==0
-      if(settings.strategy===1)needed.add(exposure)
-      if(stamped&&settings.strategy===0)needed.add(0)
+      // The sheet, background and wet borders follow the slower clock.
+      const stamp=animatedWash?timing.base:0
+      const useTile=animatedWash||frame[340]!==0
+      if(useTile)needed.add(stamp)
       cycle.prepare(encoder,needed,frame[340])
-      if(settings.strategy===1)sheetWash=cycle.get(exposure)
-      else if(stamped&&!onMesh)sheetWash=cycle.get(0)
+      if(useTile)sheetWash=cycle.get(stamp)
     }
     const {common,view}=sheetWash
     if(lab){
@@ -403,8 +442,34 @@ export async function makeRenderer(canvas,onLoss) {
     }
     // A cheek glaze tests against the face, but cannot change its depth,
     // write to the edge guide, cast a shadow or occlude drawn features.
-    for(const kind of wire?[0]:[0,5,1,2,3]){
+    for(const kind of wire?[0]:[0,5,1,7,2,3]){
       const objects=ordered[kind]
+      if(kind===7&&objects.length){
+        pass.end()
+        if(!refraction){
+          refraction=device.createTexture({label:'Water displacement and glints',format:'rgba8unorm',
+            size:[painting.width,painting.height],usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING})
+          waterView=refraction.createView()
+        }
+        frame.set([settings.refraction,settings.ripples,settings.reflections,time*2*Math.PI/loopSeconds],384)
+        // The sphere has planar UVs. Follow the contacts in corneal
+        // coordinates, including when the camera or the assembly rotates.
+        const surface=objects[0],geometry=surface.geometry
+        if(!geometry.boundingBox)geometry.computeBoundingBox()
+        matrix.copy(surface.matrixWorld).invert()
+        frame.set([3,3,3,3],388)
+        for(let i=0;i<2;i++)if(springs[i]){
+          contact.setFromMatrixPosition(springs[i].matrixWorld).applyMatrix4(matrix)
+          geometry.boundingBox.getParameter(contact,contact)
+          frame[388+2*i]=2*contact.x-1
+          frame[389+2*i]=1-2*contact.y
+        }
+        pass=encoder.beginRenderPass({
+          label:'Water surface',
+          colorAttachments:[{view:waterView,clearValue:[128/255,128/255,0,128/255],loadOp:'clear',storeOp:'store'}],
+          depthStencilAttachment:{view:zView,depthLoadOp:'load',depthStoreOp:'store'}
+        })
+      }
       if(kind===2) {
         // Keep the custom tapered ink geometry on its own sheet. Test it
         // against the painted surfaces but never leak it into a wet glaze.
@@ -418,7 +483,7 @@ export async function makeRenderer(canvas,onLoss) {
       pass.setPipeline(pipelines[wire?6:kind])
       pass.setBindGroup(0,common)
       let active=common
-      const localWash=!wire&&onMesh&&(kind===0||kind===5)
+      const localWash=!wire&&animatedWash&&(kind===0||kind===5)
       if(!wire&&(kind===0||kind===5))pass.setBindGroup(2,castGroup)
       for(const o of objects){
         const g=o.geometry,m=o.material
@@ -434,14 +499,25 @@ export async function makeRenderer(canvas,onLoss) {
         const start=count*stride/4
         if(count>=capacity)throw Error('Draw buffer capacity exceeded')
         o.matrixWorld.toArray(records,start)
-        matrix.multiplyMatrices(camera.matrixWorldInverse,o.matrixWorld)
+        const root=settings.cardOrbit?delayedRoot(o):null
+        const shift=root?cards.transform(root):null
+        if(shift)shift.toArray(records,start+108)
+        else records.fill(0,start+108,start+112)
+        const view=shift?.w?cards.held:camera.matrixWorldInverse
+        view.toArray(records,start+92)
+        matrix.multiplyMatrices(view,o.matrixWorld)
         normal.copy(matrix).invert().transpose().toArray(records,start+16)
-        if(kind===0||kind===2||kind===5){
+        if(kind===0||kind===2||kind===5||kind===7){
           records.set(o.userData.pigment??m.userData.pigment,start+32)
+          if(kind===2)records[start+35]=Number(!!(o.userData.inkFill||o.parent?.userData.inkFill))
           records[start+46]=g.id
           if(o.userData.jacketCut)records[start+47]=2
+          if(figureEdge&&!(solo&&counter)&&o.isSkinnedMesh&&kind!==2)records.set(figureEdge,start+48)
         }else{
           rgb.copy(m.color).convertLinearToSRGB().toArray(records,start+32)
+          // Normal washes attenuate the background. Additive lights
+          // supply zero source alpha. Both preserve the contour guide.
+          records[start+35]=m.userData.fresnelWash?2:Number(m.blending===T.NormalBlending)
           let decal=decals.get(m.map)
           if(!decal){
             decal=bind(2,tile(device,m.map).createView(),clamp)
@@ -451,12 +527,22 @@ export async function makeRenderer(canvas,onLoss) {
         }
         records[start+52]=o.isSkinnedMesh?1:0
         const morph=o.morphTargetInfluences?.[0]??0
-        records[start+53]=kind===2&&buffers.nib?1-(1-morph)*settings.detailWidth:morph
-        records[start+54]=o.isSprite?1:localWash?-(o.userData.washSlot??Math.abs(o.id-scene.id)):0
+        const nib=kind===2&&buffers.nib
+        records[start+53]=nib?1-(1-morph)*(settings.nib/.72):morph
+        // The pen and wash pipelines share a draw record. Only modeled
+        // nibs have a centerline to vary. Never scale a blink or a glyph.
+        const pickup=localWash&&settings.strategy===2?(o.userData.washSlot??Math.abs(o.id-scene.id)):0
+        records[start+54]=o.isSprite?1:nib?-1:-pickup
         records[start+55]=o.userData.layerShift??m.opacity
         records.set(o.userData.layers??noLayers,start+56)
+        records.set(o.userData.glaze??noGlaze,start+88)
         pass.setBindGroup(1,o.isSkinnedMesh?skin(o):rigid,[count*stride])
         if(frame[344])cuts.matrix(o,clipping===2).toArray(records,start+64)
+        const turn=o.userData.portrait
+        if(!wire&&!rawClay&&turn&&settings.viewAccents>0){
+          records.set(turn,start+80)
+          records[start+87]*=settings.viewAccents
+        }else records[start+83]=0
         if(wire){
           // params.z is otherwise the sprite flag. Negative values keep
           // the exact same three-dimensional deformation path active.
@@ -469,9 +555,10 @@ export async function makeRenderer(canvas,onLoss) {
     pass.end()
     device.queue.writeBuffer(globals,0,frame)
     device.queue.writeBuffer(draws,0,records,0,count*stride/4)
-    const sheet=paper.draw(encoder,painting,depth,marks,flow,settings,camera,cel,paperColor,output,view,clipping,lowerEdge)
+    const optics=ordered[7].length?waterView:dry
+    const sheet=paper.draw(encoder,painting,depth,marks,flow,settings,camera,paperColor,output,view,clipping,lowerEdge,optics)
     device.queue.submit([encoder.finish()])
-    ink.draw(sheet,settings,cel,zoom)
+    ink.draw(sheet,inkView,fillView,settings,cel,zoom,optics)
   }
   return {resize,apply,render}
 }

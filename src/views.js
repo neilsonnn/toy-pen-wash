@@ -1,9 +1,11 @@
 import { Box3, Vector3 } from 'three'
 
 const presets={
+  'fish-eye':[['Swimmer','Swimmer']],
   dress:[
     ['Hand on hip','Rei · hand on hip'],['Over shoulder','Rei · over shoulder']
   ],
+  'blue-boss':[['Blue boss','Blue boss']],
   boss:[
     ['The boss','Boss · central'],['Left portrait','Boss · profile'],['Right portrait','Boss · eyes closed'],
   ],
@@ -15,10 +17,26 @@ const presets={
   night:[
     ['Along the counter',[-93,145,-92],[12,126,-196]],
     ['Behind the bar',[19,166,-227],[9,120,-146]],
-    ['Down the alley',[-103,138,-204],[-117,128,-462]],
+    ['Down the alley',[-88,108,-235],[-132,72,-450]],
     ['Man in cap','Last round'],['Regular','Regular'],['Bartender','Bartender'],
     ['Back table','Late supper'],['At the entrance','Arrival']
   ]
+}
+
+// A little figure eight with a secondary bounce. Always sample relative
+// to the opening angle so the loop closes even after a dropped frame.
+export function makeTurnaround(orbit){
+  const yaw=orbit.getAzimuthalAngle(),pitch=orbit.getPolarAngle()
+  const radius=orbit.getDistance()
+  let seconds=0
+  return elapsed=>{
+    seconds=(seconds+elapsed)%6
+    const phase=seconds*Math.PI/3
+    const sweep=.25*Math.sin(phase)+.018*Math.sin(2*phase)+.012*Math.sin(4*phase)
+    const bob=.064*Math.sin(2*phase)-.013*Math.sin(5*phase)
+    orbit.object.position.setFromSphericalCoords(radius,pitch-bob,yaw-sweep).add(orbit.target)
+    orbit.update()
+  }
 }
 
 export function makeViews({scene,camera},id,orbit){
@@ -26,12 +44,12 @@ export function makeViews({scene,camera},id,orbit){
   const background=scene.background
   const visible=scene.children.map(c=>c.visible)
   const distance=orbit.getDistance()
-  let active=0
-  function set(i=0,portrait=false){
+  let active=0,minAspect=0
+  function set(i=0,portrait=false,reserve=null){
     active=i
+    minAspect=0
     scene.children.forEach((c,j)=>c.visible=visible[j])
     scene.background=background
-    orbit.autoRotate=false
     if(!list.length){orbit.reset();return}
     orbit.minZoom=id==='boss'||id==='dress'?.12:.35
     orbit.maxZoom=id==='boss'||id==='dress'?12:5
@@ -51,23 +69,50 @@ export function makeViews({scene,camera},id,orbit){
       const bounds=new Box3().setFromObject(root,true)
       const head=root.getObjectByName(id==='dress'?'head':'Head')
       const size=bounds.getSize(new Vector3())
-      const height=portrait?size.y*(id==='night'?.39:id==='boss'?.24:id==='bar'?.36:.34):size.y*1.16
+      let height=portrait?size.y*(id==='night'?.46:id==='boss'?.24:.34):size.y*1.16
       const focus=bounds.getCenter(orbit.target)
-      if(portrait && head){
+      if(reserve){
+        // Keep the entire painted region centered while circling the model.
+        // The paper boundary and focal point stay put through the rotation.
+        const bottom=reserve[0]+reserve[1]*focus.z
+        height=(bounds.max.y-bottom)*1.09
+        focus.y=(bounds.max.y+bottom)/2
+        minAspect=Math.max(size.x,size.z)*1.1/height
+      }else if(portrait && head){
         head.getWorldPosition(focus)
-        focus.y-=height*.11
+        if(id==='bar')height=2.72*(bounds.max.y-focus.y)
+        if(id==='blue-boss')height=510
+        focus.y-=id==='blue-boss'?16:height*.11
       }
       const axis=new Vector3(0,0,1)
-      if(head && id!=='bar' && id!=='dress' && (id!=='boss'||!portrait))head.getWorldDirection(axis)
+      if(head?.userData.forward)axis.copy(head.userData.forward).transformDirection(head.matrixWorld)
+      else if(head && id!=='dress' && (id!=='boss'||!portrait))head.getWorldDirection(axis)
       axis.setY(0).normalize()
+      if(id==='night'&&portrait){
+        // Keep the lane's wide lens for the set. Back up for a portrait
+        // so a raised glass or hand doesn't dwarf the head.
+        camera.zoom=2.25
+        camera.updateProjectionMatrix()
+        if(where==='Last round')axis.applyAxisAngle(camera.up,.77)
+        axis.y=.12
+        axis.normalize()
+      }
       let d=distance
       if(camera.isOrthographicCamera){
         camera.zoom=(camera.top-camera.bottom)/height
         camera.updateProjectionMatrix()
-      }else d=height*.5*camera.projectionMatrix.elements[5]+(id==='bar'?130:0)
+      }else if(id==='bar'&&!portrait){
+        // The hands extend beyond the torso. Frame the horizontal sweep
+        // of the whole asset so the elbows also clear a narrow viewport
+        // when the camera moves from the face to the back.
+        const radius=.5*Math.hypot(size.x,size.z)
+        const focal=camera.projectionMatrix.elements[5]
+        d=.54*size.y*focal+radius
+        minAspect=1.1*focal*radius/Math.sqrt(d*d-radius*radius)
+      }else d=height*.5*camera.projectionMatrix.elements[5]+(reserve?size.z*.41:id==='bar'?130:0)
       camera.position.copy(focus).addScaledVector(axis,d)
     }
     orbit.update()
   }
-  return {list,set,get active(){return active},get solo(){return !!active&&!list[active-1][2]}}
+  return {list,set,get active(){return active},get minAspect(){return minAspect},get solo(){return !!active&&!list[active-1][2]}}
 }

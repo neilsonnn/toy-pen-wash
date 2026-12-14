@@ -2,13 +2,14 @@ import * as T from 'three'
 import { paint,ink } from './paint.js'
 import { batchSurfaces, markStroke } from './surfaces.js'
 import { createBoxPhysics } from './box-physics.js'
+import { markDelayed } from './orbit-cards.js'
 
 const V=(...v)=>new T.Vector3(...v)
 const edgeInk=ink('#2b2430')
 const pencil=ink('#524051')
 const paper=paint('#fffae9',{region:'set',spec:.04})
 const roomSide=color=>paint(color,{region:'set',spec:.06})
-const plaster=(color,seed,reserve)=>paint(color,{seed,reserve,region:'detail',spec:.13,highlight:'#fffcf1'})
+const plaster=(color,seed,unink=0)=>paint(color,{seed,unink,region:'detail',spec:.13,highlight:'#fffcf1'})
 const marine=paint('#386cc5',{region:'cloth',spec:1,highlight:'#ffffff'})
 const lamp=paint('#fffdf3',{region:'light',spec:0})
 
@@ -90,10 +91,11 @@ export function createCornell(){
   camera.position.set(0,2.69,7.74)
   camera.lookAt(target)
   const t=.055
+  // The left slab runs through both outside corners.
   const panels=[
-    [[4+4*t,2*t,4+2*t],[0,-t,-t],paper],
-    [[4+4*t,2*t,4+2*t],[0,4+t,-t],paper],
-    [[2*t,4,4+2*t],[-2-t,2,-t],roomSide('#df4939')],
+    [[4+2*t,2*t,4+2*t],[t,-t,-t],paper],
+    [[4+2*t,2*t,4+2*t],[t,4+t,-t],paper],
+    [[2*t,4+4*t,4+2*t],[-2-t,2,-t],roomSide('#df4939')],
     [[2*t,4,4+2*t],[2+t,2,-t],roomSide('#319a73')],
     [[4,4,2*t],[0,2,-2-t],paper]
   ]
@@ -102,6 +104,11 @@ export function createCornell(){
   panel.name='Ceiling light'
   scene.add(...walls,panel)
   penwork(scene,edgeInk,line=>{
+    const outer=-2-2*t
+    line(V(outer,-2*t,2.005),V(outer,4+2*t,2.005),.005)
+    for(const h of [-2*t,4+2*t]){
+      line(V(outer,h,outer),V(outer,h,2.005),.005)
+    }
     for(const s of [-1,1]){
       line(V(2*s,.003,-2),V(2*s,4,-2),.008)
       line(V(2*s,0,2.005),V(2*s,4,2.005),.0064)
@@ -138,8 +145,8 @@ export function createCornell(){
     parts.push({mesh,size})
     return mesh
   }
-  const tall=block('Tall block',[1.22,2.35,1.24],[-.867,1.175,-.5],-.365,plaster('#fff8e8',4.31))
-  const low=block('Short block',[1.26,1.23,1.26],[.96,.615,.64],.377,plaster('#fff3d9',6.4,[.34,.34,.63,.76]))
+  const tall=block('Tall block',[1.22,2.35,1.24],[-.867,1.175,-.5],-.365,plaster('#fff8e8',4.31,1))
+  const low=block('Short block',[1.26,1.23,1.26],[.96,.615,.64],.377,plaster('#fff3d9',6.4))
   const radius=.525
   const ball=new T.Mesh(new T.SphereGeometry(radius,80,56),marine)
   ball.name='Ultramarine'
@@ -147,14 +154,15 @@ export function createCornell(){
   scene.add(ball)
   parts.push({mesh:ball,radius})
 
+  for(const {mesh} of parts)markDelayed(mesh)
   const lab={parts,walls,panel,tall,low,ball}
   const ready=createBoxPhysics(parts).then(physics=>{lab.physics=physics})
-  function update(time,dt,settings){
+  function update(time,dt,settings,view=camera){
     lab.physics?.step(dt)
     scene.background=settings.dark?black:null
     for(const detail of details){
       if(!settings.viewAware){detail.visible=true;continue}
-      const point=detail.parent.worldToLocal(camera.position.clone())
+      const point=detail.parent.worldToLocal(view.position.clone())
       detail.visible=point.z/point.length()>.13
     }
   }

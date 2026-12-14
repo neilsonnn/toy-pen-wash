@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Bone,Group,Mesh,PerspectiveCamera,Scene,SkinnedMesh,Skeleton,Vector3} from 'three'
 import {clipMode,createCutFrames} from '../src/cut-frames.js'
+import {figureReserve} from '../src/reserve.js'
 import {brushes,brushRecipe} from '../src/brushes.js'
 
 const near=(a,b)=>assert(a.distanceTo(b)<1e-6,a.toArray()+' differs from '+b.toArray())
@@ -68,4 +69,20 @@ test('each brush has a unique stamp and resizing it preserves the pigment settin
     assert.deepEqual(brushRecipe({brush,brushSize:2,pooling:.6}),[stamp,x/2,y/2,.6])
   }
   assert.equal(stamps.size,Object.keys(brushes).length)
+})
+
+test('the lower figure reserve follows the studio floor and the rake of the counter',()=>{
+  assert.equal(figureReserve({}),null)
+  const camera=new PerspectiveCamera(),origin=new Vector3(728,408,0)
+  const study={figureEdge:678/816,live:{camera},referencePlane:{origin,height:816},homeDistance:1840}
+  const [base,slope,scale]=figureReserve(study)
+  assert.equal(scale,1)
+  for(const z of [-255,0,180]){
+    assert(Math.abs(base+slope*z-(408-270*(1-z/1840)))<1e-6)
+  }
+  camera.position.set(2000,185,680)
+  camera.zoom=4
+  assert.deepEqual(figureReserve(study),[base,slope,scale,-1])
+  const dress={figureEdge:1,live:{camera:{isOrthographicCamera:true}},referencePlane:{origin:new Vector3(),height:77}}
+  assert.deepEqual(figureReserve(dress),[-38.5,0,77/816,-1])
 })

@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Line3, Vector3 } from 'three'
-import { createBoss } from '../src/boss.js'
-import { cigaretteStart, digitPaths, inHand } from '../src/boss-hand.js'
+import { defaultCharacterTiming } from '../src/character-time.js'
+import { createBoss,bossCycle } from '../src/boss.js'
+import { cigaretteAxis, digitPaths } from '../src/boss-hand.js'
+import { scalpSurface } from '../src/boss-face.js'
 
 const world=bone=>bone.getWorldPosition(new Vector3())
-const times=[0,.81,2.13,3.35,4.44,5.72,7.99,8.21,12.75,17.41,19.98,0]
+const times=[0,.81,2.13,3.35,4,4.44,5.72,6.5,7.5,8.21,10.5,11.99,12.75,17.41,19.98,0]
 
 // Recover each digit from the batched skin. The nail and crease geometry
 // follows the finger, but only the skin itself can hold the filter.
@@ -28,25 +30,30 @@ function fingers(actor,s) {
   return digits
 }
 
-test('the raised wrist follows the lip through the two-link arm and keeps the cigarette pinched',()=>{
+test('the two-link arm holds the filter between the lips and fingers through the entire loop',()=>{
   const {scene,update}=createBoss()
   const actor=scene.children[0],get=name=>actor.getObjectByName(name)
   const digits=fingers(actor,-1)
   const cigarette=get('Cigarette')
-  const end=inHand(-1,[512,420,435]).sub(cigaretteStart)
-  const first=world(cigarette)
-  let travel=0
+  const head=get('Head')
+  const [x,y,z]=head.userData.bite
+  const contact=new Vector3(...head.userData.lipContact)
+  const crease=scalpSurface(Math.asin(contact.x/124),contact.y)
+  assert(Math.abs(crease[2]-contact.z)<.1)
+  assert(contact.y===-130&&contact.z-z>12&&contact.z-z<15)
   for(const t of times){
     update(t)
     scene.updateMatrixWorld(true)
     const shoulder=world(get('Arm-1')),elbow=world(get('Elbow-1')),hand=world(get('Hand-1'))
     assert(Math.abs(shoulder.distanceTo(elbow)-552)<1e-5)
     assert(Math.abs(elbow.distanceTo(hand)-463)<1e-5)
-    const lip=get('Head').localToWorld(new Vector3(-9,-128,164))
+    const lip=head.localToWorld(new Vector3(x,y,z))
     const start=world(cigarette)
     assert(lip.distanceTo(start)<1e-4,'Filter left the lip at '+t)
-    travel=Math.max(travel,start.distanceTo(first))
-    const axis=new Line3(start,cigarette.localToWorld(end.clone()))
+    const axis=new Line3(start,cigarette.localToWorld(cigaretteAxis.clone()))
+    const seam=head.localToWorld(contact.clone())
+    const exit=axis.at(14/cigaretteAxis.length(),new Vector3())
+    assert(exit.distanceTo(seam)<1e-4,'Filter missed the mouth crease at '+t)
     const p=new Vector3(),closest=new Vector3()
     for(const [k,{mesh,start,count}] of digits.entries()){
       let nearest=Infinity
@@ -60,7 +67,47 @@ test('the raised wrist follows the lip through the two-link arm and keeps the ci
       else assert(nearest>10,'A free finger pierced the cigarette')
     }
   }
-  assert(travel>1,'Exercise a moving pose')
+})
+
+test('only the eyes move in the rig during the twelve-second portrait loop',()=>{
+  const {scene,update}=createBoss()
+  const boss=scene.children[0],get=name=>boss.getObjectByName(name)
+  const iris=get('Iris1')
+  const rest=new Vector3().setFromMatrixPosition(iris.matrix)
+  const settings={gaze:'idle',cardOrbit:true,animationRhythm:'threes',supportingPortraits:true}
+  scene.updateMatrixWorld(true)
+  const held=[]
+  scene.traverse(o=>{if(o.isBone)held.push([o,o.matrixWorld.clone()])})
+  const lids=[-1,1].map(s=>get('Lid'+s).children.find(o=>o.morphTargetInfluences))
+  const pose=frame=>{
+    update(frame/24,0,settings)
+    scene.updateMatrixWorld(true)
+    for(const [bone,start] of held)assert(bone.matrixWorld.equals(start),bone.name+' moved at frame '+frame)
+    return [...iris.matrix.elements,iris.visible,...lids.map(lid=>lid.morphTargetInfluences[0])]
+  }
+  const start=pose(0)
+  let closed=false,blinks=0
+  for(let f=0;f<bossCycle*24;f+=3){
+    const drawing=pose(f)
+    assert.deepEqual(pose(f+1),drawing)
+    assert.deepEqual(pose(f+2),drawing)
+    assert(!scene.children[2].getObjectByName('Iris1').visible)
+    assert.equal(get('Iris-1').visible,iris.visible)
+    if(!iris.visible&&!closed)blinks++
+    closed=!iris.visible
+    if(f===51||f===96){
+      assert(closed)
+      assert(lids.every(lid=>lid.morphTargetInfluences[0]>.99))
+    }
+  }
+  assert.equal(blinks,4)
+  assert.deepEqual(pose(bossCycle*24),start)
+  const glance=pose(105)
+  assert(iris.visible&&new Vector3().setFromMatrixPosition(iris.matrix).x>rest.x+8)
+  assert.deepEqual(pose(180),start)
+  assert.deepEqual(pose(bossCycle*24+105),glance)
+  update(4.44,0,{gaze:'still'})
+  assert(iris.visible&&rest.distanceTo(new Vector3().setFromMatrixPosition(iris.matrix))<1e-6)
 })
 
 test('both hands of all three figures retain connected, deformable fingers',()=>{
@@ -92,5 +139,52 @@ test('both hands of all three figures retain connected, deformable fingers',()=>
         assert(joint.worldToLocal(p).distanceTo(rest)<radius,'Detached '+bone.name+' at '+t)
       }
     }
+  }
+})
+
+test('two continuous smoke streams stay at the nostrils and loop on twos',()=>{
+  const {scene,update}=createBoss()
+  const actor=scene.children[0],head=actor.getObjectByName('Head')
+  const smoke=actor.getObjectByName('Exhale'),lip=world(actor.getObjectByName('Lips'))
+  const sources=[-.286,.286].map(angle=>head.localToWorld(new Vector3(...scalpSurface(angle,-47,1.2))))
+  const drawings=smoke.children
+  assert.equal(drawings.length,36)
+  update(-1/24,0,defaultCharacterTiming)
+  assert(drawings.at(-1).visible)
+  const p=new Vector3(),q=new Vector3()
+  for(let f=0;f<=bossCycle*24;f++){
+    update(f/24,0,defaultCharacterTiming)
+    scene.updateMatrixWorld(true)
+    const held=drawings.filter(pair=>pair.visible)
+    assert(smoke.visible)
+    assert.equal(held.length,1)
+    assert(held[0]===drawings[Math.floor(f/2)%drawings.length],'Wrong smoke cel at frame '+f)
+    assert.equal(held[0].children.length,2)
+    for(const [side,stream] of held[0].children.entries()){
+      assert(stream.visible&&stream.isMesh&&stream.material.transparent&&stream.material.opacity>0)
+      assert(world(stream).distanceTo(sources[side])<1e-6)
+      if(f%2||f>=drawings.length*2)continue
+      // A correct emitter can still read as mouth smoke if the curve
+      // crosses the lip or if its mesh starts well away from the nose.
+      const points=stream.geometry.attributes.position
+      const previous=drawings[(f/2+drawings.length-1)%drawings.length].children[side]
+      const last=previous.geometry.attributes.position
+      assert.equal(points.count,last.count)
+      let distanceSq=0
+      for(let i=0;i<points.count;i++){
+        p.fromBufferAttribute(points,i)
+        distanceSq+=p.distanceToSquared(q.fromBufferAttribute(last,i))
+        p.applyMatrix4(stream.matrixWorld)
+        if(i===0)assert(p.distanceTo(sources[side])<1e-5,'Smoke detached from the nostril at frame '+f)
+        assert(Math.hypot(p.x-lip.x,p.y-lip.y)>12,'Smoke crossed the mouth at frame '+f)
+      }
+      // Even across the loop seam, RMS travel stays below a cigarette radius.
+      const motion=Math.sqrt(distanceSq/points.count)
+      assert(motion>0&&motion<8,'Smoke stalled or jumped at frame '+f)
+    }
+  }
+  for(const gaze of ['camera','still','idle']){
+    update(7.5,0,{gaze})
+    assert(smoke.visible&&drawings[18].visible)
   }
 })

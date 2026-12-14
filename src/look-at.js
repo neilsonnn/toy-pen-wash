@@ -1,4 +1,4 @@
-import { MathUtils, Quaternion, Vector3 } from 'three'
+import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import { facing,orient,world } from './humanoid.js'
 
 const {clamp,smoothstep}=MathUtils
@@ -33,22 +33,32 @@ export function eyelids(seconds){
   const t=seconds%duration
   let open=1
   for(const blink of [2.51,5.87,9.02,12.77,16.83,17.16,21.45]){
-    open-=gesture(t-blink,0,.072,.091,.128)
+    // Hold the closed drawing through one whole exposure on twos.
+    // The offset portrait and a seek between frames must also catch it.
+    open-=gesture(t-blink,-.046,.089,.173,.13)
   }
   return clamp(open,0,1)
 }
 
 // +Z is the model's local forward. Targets may be world-space points
 // (e.g. a scene partner) or a direction for an orthographic camera.
-export function makeLookAt({neck,head,restNeck,restHead,eyes,follow=1}){
+export function makeLookAt({neck,head,restNeck,restHead,eyes,follow=1,downLimit,frame}){
   const inverse=restHead.clone().invert()
+  const up=new Vector3(0,1,0).applyQuaternion(inverse)
   const target=new Vector3(), neutral=new Quaternion()
-  return function lookAt({time=0,point,direction,idle=false,open=1}={}){
-    let {yaw,pitch,headYaw,headPitch}=attention(idle?time:0)
+  const toRig=frame&&new Matrix4()
+  return function lookAt({time=0,eyeTime=time,point,direction,idle=false,open=1}={}){
+    const pose=attention(idle?time:0)
+    let {headYaw,headPitch}=pose
+    let {yaw,pitch}=idle&&eyeTime!==time?attention(eyeTime):pose
     if(point||direction){
-      orient(neck,restNeck)
+      orient(neck,restNeck,frame)
       if(direction)target.copy(direction)
       else target.copy(point).sub(world(head))
+      if(frame){
+        frame.updateWorldMatrix(true,false)
+        target.transformDirection(toRig.copy(frame.matrixWorld).invert())
+      }
       target.applyQuaternion(inverse).normalize()
       yaw=clamp(Math.atan2(target.x,target.z),-.78,.78)
       pitch=clamp(-Math.asin(clamp(target.y,-1,1)),-.41,.41)
@@ -61,10 +71,20 @@ export function makeLookAt({neck,head,restNeck,restHead,eyes,follow=1}){
     // A supported chin has less reach. The eyes take the remaining aim.
     headYaw*=follow
     headPitch*=follow
+    if(downLimit!=null){
+      // An inclined head lowers its chin as it turns toward the high
+      // shoulder. Limit the forward vector in world space, solving for
+      // the local pitch after yaw. The eyes still aim at the full target.
+      const a=up.x*Math.sin(headYaw)+up.z*Math.cos(headYaw)
+      const length=Math.hypot(a,up.y)
+      const limit=Math.atan2(a,up.y)+Math.asin(Math.min(1,Math.sin(downLimit)/length))
+      const ease=Math.max(0,.067-Math.abs(limit-headPitch))
+      headPitch=Math.min(limit,headPitch)-ease*ease/(4*.067)
+    }
     const delta=facing(headYaw,headPitch,-.104*headYaw)
     const nape=neutral.identity().slerp(delta,.19)
-    orient(neck,restNeck.clone().multiply(nape))
-    orient(head,restHead.clone().multiply(delta))
+    orient(neck,restNeck.clone().multiply(nape),frame)
+    orient(head,restHead.clone().multiply(delta),frame)
     target.set(0,0,1).applyQuaternion(facing(yaw,pitch)).applyQuaternion(delta.invert())
     const x=clamp(Math.atan2(target.x,target.z),-.38,.38)
     const y=clamp(-Math.asin(clamp(target.y,-1,1)),-.17,.17)

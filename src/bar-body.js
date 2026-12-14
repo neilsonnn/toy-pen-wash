@@ -1,62 +1,72 @@
 import * as T from 'three'
+import { barTorso } from './bar-anatomy.js'
+import { joinNeck } from './bar-neck.js'
+import { torsoSkin } from './bar-shoulders.js'
 import {profile} from './humanoid.js'
 import {layerColors} from './paint.js'
 import {V,Q,PI,tau,cos,sin,bell,mix,sat} from './boss-tools.js'
-import {D,pt,headQ,skin,pen,soft,white,shine,brass,linen,navy} from './bar-rig.js'
+import {D,pt,skin,skinWash,pen,soft,white,shine,brass,linen,navy} from './bar-rig.js'
 
-const {abs,asin}=Math
+const {abs}=Math
 const ease=T.MathUtils.smoothstep
-const skinWash=skin.clone(),silkWash=linen.clone()
+const silkWash=linen.clone()
 const chain=(n,fn)=>Array.from({length:n+1},(_,i)=>fn(i/n))
+const torsoColumns=112
 const angle=u=>tau*(u-.5)
-
-// Stations specify the two silhouettes, axis depth, breadth and shoulder
-// twist. The axis rolls from the raised shoulder into the seated pelvis.
-const block=profile([
-  [363,776,815,3,21,1],[383,755,838,-3,42,2],[403,740,846,-9,51,4],
-  [423,742,852,-16,57,7],[439,747,867,-25,63,14],[450,741,885,-36,72,27],
-  [464,696,923,-52,82,65],[486,674,945,-51,94,84],[512,682,959,-51,105,76],
-  [530,697,968,-58,111,60],[549,710,974,-61,117,45],[565,703,979,-62,126,24],
-  [584,695,982,-65,135,-6],[610,695,987,-77,140,-15],[637,703,990,-100,131,-21],
-  [656,718,991,-121,120,-19],[670,749,990,-131,113,-17],[701,772,988,-139,108,-11],
-  [725,787,991,-141,111,-8],[745,794,1003,-141,116,-5]
-])
 
 // The asymmetric slip runs high over the far side and dips under the near
 // arm. Skin, rolled piping and the dress all meet on this same curve.
 const neckline=profile([
-  [-PI,562],[-2.73,566],[-2.16,582],[-1.71,570],[-1.35,557],
-  [-1.04,548],[-.84,562],[-.62,575],[-.39,568],[-.10,544],
-  [.07,549],[.19,567],[.42,590],[.66,598],[.88,600],
-  [1.14,597],[1.44,585],[1.77,566],[2.24,557],[2.86,560],[PI,562]
+  [-PI,573],[-2.64,551],[-2.27,567],[-1.69,591],[-1.37,568],
+  [-.93,546],[-.57,533],[-.19,531],[.09,544],[.26,555],[.48,545],
+  [.72,535],[.83,546],[1.13,566],[1.51,586],[1.86,600],[2.27,604],
+  [2.51,588],[2.74,557],[PI,573]
 ])
 const cut=a=>neckline(a)[0]
-function seamAngle(x,y){
-  const [l,r]=block(y)
-  return asin(Math.max(-.998,Math.min(.998,(2*x-l-r)/(r-l))))
-}
 function shell(a,y,h=0){
-  const [l,r,z,d,k]=block(y)
-  const u=sin(a),v=cos(a)
-  const x=mix(l,r,.5+.5*u)
-  const front=bell(y-587,49)*bell(a+.56,.89)
-  const bust=13*front*(1-.79*bell(a+.79,.21))
-  const collar=1.9*bell(y-517+abs(x-776)*.47,8)*bell(a+.38,.72)
-  const side=bell(a-.82,.87)+.61*bell(a+2.56,.67)
-  const tuck=4*bell(y-631+u*36,6)-1.7*bell(y-639+u*36,4)+
-    3.4*bell(y-686+u*55,7)-1.6*bell(y-692+u*55,6)
-  const crumple=1.45*sin(8*a+.036*y)+.73*sin(13*a-.07*y)
-  const release=ease(y,706,745)
-  const fold=h+(1-release)*(bust+collar+ease(y,576,608)*(side*tuck+crumple))
-  return pt(x+fold*u,y,z+u*k+(d+fold)*v)
+  const p=barTorso(a,y)
+  const k=1-p.z/D,x=728+(p.x-728)/k,py=408+(408-p.y)/k
+  const side=bell(2*sin((a-1.7)*.5),.82)+.61*bell(2*sin((a+2.22)*.5),.85)
+  const tuck=4*bell(py-631+sin(a-.9)*36,6)-1.7*bell(py-639+sin(a-.9)*36,4)+
+    3.4*bell(py-686+sin(a-.9)*55,7)-1.6*bell(py-692+sin(a-.9)*55,6)
+  const crumple=1.45*sin(8*a+.036*py)+.73*sin(13*a-.07*py)
+  const pull=2.9*bell(x-943,66)*bell(py-615+.55*(x-958),7)
+  const fold=(1-ease(y,706,745))*ease(y,cut(a),cut(a)+14)*(side*tuck+crumple+pull)
+  return h||fold?barTorso(a,y,h+fold):p
 }
+
+// Place a costume crease on the actual near wall of the slip. Recover its
+// meridian and station once at build time. Marks then follow the rig.
+function locate(x,y){
+  const project=(a,h)=>{
+    const p=shell(a,h),k=1-p.z/D
+    return [728+(p.x-728)/k,408+(408-p.y)/k]
+  }
+  let h=y-4,a=.79+Math.asin(T.MathUtils.clamp((x-(y>590?856:837))/139,-.966,.985))
+  for(let i=0;i<7;i++){
+    const [u,v]=project(a,h),[ax,ay]=project(a+.004,h),[hx,hy]=project(a,h+.5)
+    const dv=(v-y)/Math.max(.48,2*(hy-v))
+    const du=(u-x-2*dv*(hx-u))/Math.max(28,(ax-u)/.004)
+    a=T.MathUtils.clamp(a-du,-.64,2.286)
+    h=T.MathUtils.clamp(h-dv+(ay-v)*du/.004,cut(a)+1,745)
+  }
+  return [a,h]
+}
+
 
 // Pigment is carried by the surface itself. Keep the edge guide clean
 // where the pale reflected light meets the narrow pool of deep rose.
 export function barFabric(actor){
   for(const part of actor.children){
-    if(part.material===silkWash)layerColors(part,'#ecd4cb',.95,'#bd8993',.84)
-    if(part.material===skinWash)layerColors(part,'#f7cabb',.74,'#edb2bb',.58)
+    if(part.material===silkWash)layerColors(part,'#cfb6b3',.87,'#42386d',.93)
+    if(part.material===skinWash||part.material===skin){
+      if(part.material===skin){
+        const names=part.skeleton.bones.map(b=>b.name.split(' ')[0])
+        const ids=part.geometry.attributes.skinIndex
+        wash(part.geometry,(x,y,z,i)=>armTone(names[ids.getX(i)],x,y,z),limbLight)
+      }
+      layerColors(part,'#efc4b9',.83,'#d5a7ad',.58)
+    }
   }
 }
 function wash(g,field,glow){
@@ -65,35 +75,58 @@ function wash(g,field,glow){
   for(let i=0;i<p.count;i++){
     const z=p.getZ(i),k=1-z/D
     const x=728+(p.getX(i)-728)/k,y=408+(408-p.getY(i))/k
-    color[i]=sat(field(x,y,z))
-    if(glow)layers.set(glow(x,y,z),i*3)
+    color[i]=sat(field(x,y,z,i))
+    if(glow)layers.set(glow(x,y,z,i),i*3)
   }
   g.setAttribute('paintLayers',new T.BufferAttribute(layers,3))
   g.setAttribute('undertone',new T.BufferAttribute(color,1))
 }
 function complexion(x,y,z){
-  const edge=482-.48*abs(x-793)+2.1*sin(x*.21)
+  const edge=482-.66*abs(x-793)+2.1*sin(x*.21)
   const shade=ease(y-edge,-3,2)*(1-ease(y-562+abs(x-761)*.08,-4,2))*bell(x-764,119)
   const arm=(1-ease(.85*y+x-1370,-2,3))*ease(x,832,868)*bell(x-888,75)*bell(y-538,64)
-  return .87*shade+.98*arm+.35*bell(y-409,19)*bell(x-811,53)+.39*bell(x-727,21)*bell(y-490,59)
+  return .974*shade+.98*arm+.14*bell(y-409,19)*bell(x-811,53)+.19*bell(x-727,21)*bell(y-490,59)
 }
-function satin(x,y,z){
+function armTone(side,x,y,z){
+  if(side==='Left')return .05+.21*bell(y-433,39)*bell(x-903,62)+.12*bell(y-502,54)*bell(x-915,72)
+  if(side==='Head')return 0
+  const warm=(1-ease(y+.755*x,1041,1053))*(1-ease(z,0,43))
+  const back=bell(x-532,27)*bell(y-610,71)
+  return .03+1.03*warm+.195*back+.17*bell(x-655,21)*bell(y-407,21)
+}
+function limbLight(x,y,z){
+  const bounce=bell(x-656,46)*bell(y-410,30)
+  const lift=ease(y+.755*x,1041,1048)*(1-ease(z,-8,24))*bell(x-658,88)*bell(y-555,63)
+  return [.1*bounce+.178*bell(x-573,59)*bell(y-570,81)*ease(z,18,76)+1.17*lift,.08*bounce,.45]
+}
+// Pool the cool reflected wash on the small far side of the bodice
+// tucked under the raised arm. It travels with the silk, not the view.
+function armShadow(y,i){
+  const a=angle(i%(torsoColumns+1)/torsoColumns)
+  const v=(y-551)/91
+  const rim=a+.12*v+.018*sin(y*.21)
+  return (1-ease(v,.17,1.04))*ease(a,-1.55,-.77)*(1-ease(rim,-.436,-.248))
+}
+function satin(x,y,z,i=0){
   const wrinkle=sin(y*.29+x*.131)+1.4*sin(x*.081-y*.25)
   const cast=(1-ease(x+.69*y+wrinkle-1298,-3,3))*ease(x-.12*y-677,-4,4)*bell(y-610,132)*ease(z,-54,19)
   const tuck=bell(y-626+.52*(x-956),6)*bell(x-949,45)
-  return .82*cast+.41*tuck+.13*bell(y-746,48)+.07*ease(y,683,735)
+  return Math.max(armShadow(y,i),.82*cast+.41*tuck+.13*bell(y-746,48)+.07*ease(y,683,735))
 }
-function bounce(x,y,z){
+function bounce(x,y,z,i=0){
   const fold=bell(y-626+.52*(x-956),6)
   const edge=x+.69*y-1295+1.8*sin(y*.13)+2.6*sin(y*.22)
   const light=bell(y-655,81)*ease(z,-126,-28)
-  return [light*(1-.48*fold),.29*fold,edge/10]
+  const deep=armShadow(y,i)
+  return [light*(1-.48*fold),.16*fold+1.13*deep,Math.max(edge/10,deep*1.55-.38)]
 }
 function armLight(x,y,z){
   const edge=x+.85*y-1368+1.7*sin(x*.09)
   const glow=bell(y-571,50)*ease(z,-102,-20)
   const collar=Math.min(x-764-.21*(y-511),y-511+.34*(x-770),535-y-.68*(x-770))
-  return [glow+.96*bell(x-777,29)*bell(y-522,21),.18*glow,Math.max(edge,collar)/9]
+  const reflected=ease(z,7,32)*(1-ease(y,439,465))
+  const top=(1-ease(y+abs(x-702)*.26,464,472))*bell(x-700,54)*ease(z,-165,-82)
+  return [1.55*top+glow+.96*bell(x-777,29)*bell(y-522,21)+.82*reflected,.18*glow,Math.max(edge,collar,12*reflected,12*top)/9]
 }
 
 // From waist to hem each station turns towards the knees. The front
@@ -122,80 +155,82 @@ function train(a,t,h=0){
   const p=pt(x,y,z)
   p.lerp(pt(x,y,c).setZ(z),ease(t,0,.46))
   p.y+=.14*(z-c)*ease(t,.67,1)
-  return p
+  // The skirt turns with the seated pelvis. Its uppermost ring coincides
+  // with the torso in the lifted frame before the cloth relaxes.
+  return t<.255?p.lerp(barTorso(a,745,h),1-ease(t,.001,.255)):p
 }
 
 // The layout coordinate system is used for measurements, not a screen
 // projection at runtime. Every stroke, like every panel, is skinned.
 function bind(w,name,blend){
   const root=w.joints[name].getWorldPosition(V())
-  w.bind(name,blend?((x,y,z)=>blend(408+(408-y-root.y)/(1-(z+root.z)/D))):null)
+  w.bind(name,blend?((x,y,z)=>blend(408+(408-y-root.y)/(1-(z+root.z)/D),x+root.x,z+root.z)):null)
   return p=>p.sub(root)
 }
-function mark(w,local){
+function mark(w,local,map=false){
   return (path,r=1.15,m=pen)=>{
     const points=[]
-    for(let i=1;i<path.length;i++){
-      const [x,y]=path[i-1],[u,v]=path[i]
-      const n=Math.ceil(Math.hypot(u-x,v-y)/6)
-      for(let k=0;k<n;k++){
-        const h=mix(y,v,k/n)
-        points.push(local(shell(seamAngle(mix(x,u,k/n),h),h,1.36)))
-      }
+    const samples=map?path.map(p=>locate(...p)):path
+    for(let i=1;i<samples.length;i++){
+      const [a,y]=samples[i-1],[b,z]=samples[i]
+      const n=Math.ceil(Math.hypot(120*(a-b),y-z)/3)
+      for(let j=0;j<n;j++)points.push(local(shell(mix(a,b,j/n),mix(y,z,j/n),1.36)))
     }
-    points.push(local(shell(seamAngle(...path.at(-1)),path.at(-1)[1],1.36)))
+    points.push(local(shell(...samples.at(-1),1.36)))
     w.line(points,r,m,1)
   }
 }
 
-function bodice(w){
-  const {mesh,line}=w,n=112
-  const upper=bind(w,'Neck',y=>y<430?['Head',1-ease(y,377,430)]:['Chest',ease(y,430,479)])
-  const bare=mesh(skinWash,n,63,(u,v)=>{
+function bodice(w,skull){
+  const {mesh,line}=w,n=torsoColumns
+  const neckBlend=(y,x,z)=>['Chin support',.88*(1-ease(y,412,491))*(1-ease(Math.hypot(x-800,z+14),48,115))]
+  const upper=bind(w,'Chest',neckBlend)
+  const shoulders=torsoSkin(w,upper,(u,v)=>{
     const a=angle(u)
-    return upper(shell(a,mix(363,cut(a),v)))
-  })
-  wash(bare,complexion,armLight)
-  // The head was authored looking forward. Invert its rest rotation in
-  // the attachment band so the throat inserts under the posed jaw.
-  const anchor=w.joints.Head.getWorldPosition(V()),p=V()
-  const {position,skinWeight}=bare.attributes
-  const rotation=new T.Matrix3().setFromMatrix4(new T.Matrix4().makeRotationFromQuaternion(headQ))
-  const basis=new T.Matrix3()
-  for(let i=0;i<position.count;i++){
-    p.fromBufferAttribute(position,i)
-    if(bare.attributes.skinIndex.getY(i)!==w.joints.Head.userData.id)continue
-    const t=skinWeight.getY(i)
-    basis.identity()
-    for(let j=0;j<9;j++)basis.elements[j]=mix(basis.elements[j],rotation.elements[j],t)
-    p.sub(anchor).applyMatrix3(basis.invert()).add(anchor)
-    position.setXYZ(i,p.x,p.y,p.z)
+    return shell(a,v<.8125?mix(363,526,v/.8125):mix(526,cut(a),(v-.8125)/.1875))
+  },skinWash)
+  const bare=shoulders.g
+  shoulders.skin=skinWash
+  shoulders.tint=(g,side)=>{
+    const along=i=>g.attributes.skinWeight.getZ(i)
+    wash(g,(x,y,z,i)=>mix(complexion(x,y,z),armTone(side,x,y,z),along(i)),
+      (x,y,z,i)=>{
+        const end=limbLight(x,y,z)
+        return armLight(x,y,z).map((v,k)=>mix(v,end[k],along(i)))
+      })
   }
-  bare.computeVertexNormals()
+  wash(bare,complexion,armLight)
+  joinNeck(w,skull,bare,n,skinWash,g=>wash(g,complexion,armLight))
+  bind(w,'Chest',neckBlend)
   const collar=mark(w,upper)
-  collar([[741,421],[746,447],[752,460],[769,483],[780,506]],1.36)
-  collar([[720,471],[738,493],[755,506],[764,510]],1.03,soft)
-  collar([[764,511],[770,522],[777,524],[795,512],[828,489]],1.28)
-  collar([[768,518],[773,527],[784,523]],2.45,white)
-  collar([[692,521],[702,524],[712,530],[722,544]],1.65)
-  collar([[918,532],[914,540],[910,553],[906,557]],1.25)
-  collar([[906,574],[914,582],[921,598]],1.22)
-  collar([[812,483],[819,478],[829,459]],.8,soft)
-  collar([[747,481],[756,495],[760,497]],.72,soft)
+  collar([[.022,422],[.105,441],[.195,469],[.26,492],[.32,505]],1.67)
+  collar([[-.19,465],[-.115,478],[.046,493],[.17,504]],1.31)
+  collar([[.17,505],[.23,515],[.29,517],[.42,510],[.61,494]],1.51)
+  collar([[.21,512],[.27,520],[.37,515]],2.45,white)
+  collar([[-.62,508],[-.51,511],[-.36,517],[-.22,528]],1.65)
+  collar([[1.38,540],[1.31,547],[1.29,555],[1.28,558]],1.25)
+  collar([[1.27,565],[1.34,573],[1.39,579]],1.22)
+  collar([[.52,482],[.569,474],[.61,455]],.8,soft)
 
-  // Narrow self-fabric straps run across the shoulders, into the back.
-  for(const [i,path] of [
-    [[0,-1.04,548],[.18,-.5,502],[.3,-.49,475],[.4,-.78,456],[.5,-1.57,449],[.66,-2.31,472],[.85,-2.69,516],[1,-2.9,cut(-2.9)]],
-    [[0,.05,cut(.05)],[.14,.14,502],[.29,.38,469],[.51,.95,439],[.59,1.57,434],[.7,2.02,452],[.87,2.46,512],[1,2.73,cut(2.73)]]
-  ].entries()){
+  // Narrow self-fabric straps from the two peaks of the neckline,
+  // over the trapezius to the back panel.
+  for(const path of [
+    [[0,-.19,531],[.2,-.056,491],[.31,-.012,465],[.4,-.29,442],[.5,-1.57,424],[.65,-2.61,446],[.85,-2.72,506],[1,-2.64,551]],
+    [[0,.72,535],[.16,.658,501],[.31,.636,465],[.42,.75,440],[.52,1.57,425],[.7,2.596,458],[.87,2.629,511],[1,2.74,557]]
+  ]){
     const strap=profile(path)
-    const point=(t,d)=>{
-      let [a,y]=strap(t)
-      if(i===0&&t<.5)a=mix(seamAngle(727+19*((548-y)/98)**2,y),a,ease(t,.41,.5))
-      return upper(shell(a+d*.022,y,2.1))
-    }
-    mesh(linen,5,52,(u,v)=>point(v,u*2-1))
-    for(const d of [-1,1])line(chain(52,t=>point(t,d)),1.07,pen,1)
+    // Carry the transverse fabric direction through the turn over the
+    // shoulder. A constant angular offset would reverse the ribbon on
+    // the back and collapse its width at the top.
+    const rows=chain(62,t=>{
+      const [a,y]=strap(t)
+      const along=shell(...strap(Math.min(1,t+.001)),2.1).sub(shell(...strap(Math.max(0,t-.001)),2.1))
+      const normal=shell(a+.002,y).sub(shell(a-.002,y)).cross(shell(a,y+.2).sub(shell(a,y-.2)))
+      return {p:shell(a,y,2.1),span:normal.cross(along).setLength(1.21)}
+    })
+    const point=(j,d)=>upper(rows[j].p.clone().addScaledVector(rows[j].span,d))
+    mesh(linen,5,rows.length-1,(u,v,i,j)=>point(j,u*2-1))
+    for(const d of [-1,1])line(rows.map((_,j)=>point(j,d)),.91,pen,1)
   }
   const torso=bind(w,'Spine',y=>y<675?['Chest',1-ease(y,606,675)]:['Pelvis',ease(y,675,829)])
   const silk=mesh(silkWash,n,56,(u,v)=>{
@@ -208,13 +243,15 @@ function bodice(w){
   line(chain(144,t=>trim(angle(t),0)),[.65,1.08,.94,1.4,1.12,.99,1.48,.75],pen,1)
   line(chain(32,t=>trim(mix(.1,1.38,t),.96)),1.01,soft,1)
   line(chain(15,t=>trim(mix(.69,1.22,t),.61)),1.45,white,1)
-  const seam=mark(w,torso)
-  seam([[951,610],[969,605],[981,596]],1.34)
-  seam([[986,595],[975,605],[946,619],[928,628]],1.32)
+  const seam=mark(w,torso,true)
+  seam([[951,610],[969,605],[981,596]],1.56)
+  seam([[986,595],[975,605],[946,619],[928,628]],1.54)
+  seam([[929,629],[939,627],[958,617],[978,605]],1.35)
   seam([[978,612],[951,628],[935,637]],.97)
   seam([[990,611],[962,630],[918,655],[881,667]],1.61)
   seam([[956,647],[935,650],[916,656],[896,667]],.93)
-  seam([[924,636],[907,650],[892,667]],1.44)
+  seam([[924,636],[907,650],[892,667]],1.57)
+  seam([[891,665],[914,653],[938,641],[953,629]],1.23)
   seam([[816,664],[795,654],[779,654],[764,658]],1.02)
   seam([[775,638],[788,648],[804,651],[827,672]],1.08)
   seam([[876,657],[893,663],[903,670]],.94)
@@ -241,6 +278,7 @@ function bodice(w){
   const inside=pt(791,913,-114)
   mesh(navy,n,10,(u,v)=>torso(train(angle(u),1-v*.095,-v*6).lerp(inside,v**3)))
   for(const t of [1,.972])line(chain(n,u=>torso(train(angle(u),t,1))),[.85,1.1,.87,1.01,.9],t===1?pen:soft,1)
+  return shoulders
 }
 
 
@@ -318,8 +356,9 @@ function leg(w,side){
   w.lathe(brass,[[-84,4,4.5,0,10],[-88,4.3,4.6,0,10],[-88.3,0,0,0,10]],16)
 }
 
-export function barBody(w){
-  bodice(w)
+export function barBody(w,skull){
+  const shoulders=bodice(w,skull)
   leg(w,'Left')
   leg(w,'Right')
+  return shoulders
 }

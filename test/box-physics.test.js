@@ -13,6 +13,19 @@ function advance(physics,frames){
   for(let i=0;i<frames;i++)physics.step(1/60)
 }
 
+test('holding a drawing keeps its picking transform while gravity continues at the fixed rate',async t=>{
+  const ball=new Mesh(),other=new Mesh()
+  ball.position.y=other.position.y=3
+  const live=await simulate(t,[{mesh:ball,radius:.38}])
+  const stepped=await simulate(t,[{mesh:other,radius:.38}])
+  advance(live,8)
+  for(let i=0;i<7;i++)stepped.step(1/60,false)
+  assert.equal(other.position.y,3)
+  stepped.step(1/60)
+  assert(other.position.y<3)
+  assert(ball.position.distanceTo(other.position)<1e-7)
+})
+
 test('gravity settles a sphere on a movable block and the block on the floor',async t=>{
   const block=new Mesh(), ball=new Mesh()
   block.position.y=.51

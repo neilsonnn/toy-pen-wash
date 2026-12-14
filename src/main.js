@@ -1,38 +1,51 @@
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Vector2 } from 'three'
-import { studies,initial } from './studies.js'
+import { studies,studioStudies,sceneList,initial } from './studies.js'
 import { makeRenderer } from './renderer.js'
 import { timelineFps } from './wash-cycle.js'
-import { makeViews } from './views.js'
+import { createPlayback, rhythms } from './character-time.js'
+import { makeRecording,reelFrame,reelScenes } from './recording.js'
+import { makeViews,makeTurnaround } from './views.js'
 import { makeStudio } from './studio.js'
+import { makePicker } from './picker.js'
 import { viewLines } from './view-lines.js'
-import { lift } from './reserve.js'
+import { figureReserve,lift } from './reserve.js'
 import GUI from 'three/addons/libs/lil-gui.module.min.js'
+import { showGrabTrack } from './box-reel.js'
 import { grabControls } from './box-controls.js'
 import { makeBoxNotes } from './box-notes.js'
 import './style.css'
 
 const $=q=>document.querySelector(q)
 const divider=$('#divider')
-const referenceAspect=1456/816
+const query=new URLSearchParams(location.search)
+const aspectOf=study=>study.aspect??1456/816
+let referenceAspect,recording,reel=false
 const art=$('#art'), compare=$('#comparison'), original=$('#original')
-let renderer,current,settings,scene,orbit,refresh,views,gui
+let renderer,current,settings,scene,orbit,refresh,views,gui,picker
+let turnaround,pendingScene
 let dirty=true,playing=true,lifting=false,portrait=false,failed=false
-let grab,notes,step=0,time=0,previous=0,split=50
+let cameraMoved=false,seeking=false,viewTime=0
+let grab,reelGrab,notes,step=0,time=0,previous=0,split=50
 
 // Commands shared by lil-gui and keyboard shortcuts. Model, lens and paint
 // values are bound directly to the active scene's settings in the GUI.
 const ui={
-  get scene(){return studies.indexOf(current)},
-  set scene(i){switchStudy(i)},
+  get scene(){return pendingScene??current.id},
+  set scene(id){selectStudy(id).catch(fail)},
   get playing(){return playing},
   set playing(active){playing=active;previous=0},
   get view(){return views.active},
   set view(i){frameView(i)},
   get portrait(){return portrait},
   set portrait(active){frameView(views.active,active)},
-  get spin(){return orbit.autoRotate},
-  set spin(active){orbit.autoRotate=active},
+  get canTurn(){return views.list.length>0},
+  get turning(){return !!turnaround},
+  toggleTurnaround(){
+    if(!ui.canTurn)return
+    turnaround=turnaround?null:makeTurnaround(orbit)
+    refresh()
+  },
   get lifting(){return lifting},
   set lifting(active){
     if(active)settings.lineOnly=false
@@ -45,11 +58,23 @@ const ui={
     if(mode)settings.surfaces=mode===1?0:.89
     change()
   },
-  get split(){return compare.hidden?0:split},
-  set split(value){
-    if(value===0){setCompare(false);return}
-    moveDivider(value)
-    if(compare.hidden)setCompare(true)
+  get split(){return compare.hidden||recording?.active?0:split},
+  set split(value){setCompare(value>0,value)},
+  loop(enabled){
+    reel=false
+    if(!enabled){recording.exit();return}
+    time=0
+    ui.playing=true
+    art.focus({preventScroll:true})
+    recording.loop=true
+    recording.tick(0)
+    refresh()
+  },
+  reel(){startReel()},
+  exitRecording(){
+    if(reel)picker.show(true)
+    reel=false
+    recording.exit()
   },
   resetCamera,resetBodies,resetStudy,stepFrame
 }
@@ -66,6 +91,7 @@ function fail(error) {
 
 function change(){
   if(!settings)return
+  if(recording?.active&&(settings.topology||settings.lineOnly))ui.exitRecording()
   if(settings.lineOnly || settings.marks.length>=32)setLifting(false)
   if(scene.refit && scene.refit(settings.shape,settings.marks)){
     scene.lines=viewLines(scene.scene,scene.camera,current.id)
@@ -76,11 +102,12 @@ function change(){
   dirty=true
 }
 
-function frameView(i,closeup=false){
+function frameView(i,closeup=current.figureEdge!=null && current.id!=='bar'){
+  turnaround=null
   // Frame the asset in its native lens, then make room for the width
   // of the head or body in narrow portrait windows.
   if(i&&!views.list[i-1][2])project(true)
-  views.set(i,closeup)
+  views.set(i,closeup,closeup&&current.id!=='bar'?figureReserve(current):null)
   portrait=views.solo&&closeup
   project()
   refresh?.()
@@ -96,11 +123,13 @@ function project(native=false){
   if(!width||!height)return
   const aspect=width/height
   const {camera}=scene
-  // Enlarge the sensor around the reference without dollying the camera.
-  // A solo inspection uses its own head/body framing on narrow displays.
-  const fit=Math.max(1,referenceAspect/aspect)
-  const minWidth=views?.solo?(portrait?.75:.53):scene.lab?1.16:referenceAspect
-  const scale=native?1:Math.max(1,minWidth/aspect)
+  // Fit the painting and the camera to the same inset, even before the wipe opens.
+  const inset=.04*Math.min(width,height)
+  const pageHeight=Math.min(height-2*inset,(width-2*inset)/referenceAspect)
+  const fit=height/pageHeight
+  const framed=current.ref&&!views?.solo
+  const minWidth=views?.solo?Math.max(views.minAspect,portrait?.75:.53):1.16
+  const scale=native?1:framed?fit:Math.max(1,minWidth/aspect)
   const span=current.span*scale
   if(camera.isOrthographicCamera){
     camera.left=-span*aspect/2
@@ -119,11 +148,11 @@ function project(native=false){
   camera.updateProjectionMatrix()
   if(native)return
   settings.penScale=1/scale
-  compare.style.width=height*referenceAspect/fit+'px'
-  compare.style.height=height/fit+'px'
+  compare.style.setProperty('--page-width',current.ref?pageHeight*referenceAspect+'px':'100%')
+  compare.style.setProperty('--page-height',current.ref?pageHeight+'px':'100%')
   // Keep the lens's unit radius pinned to the original corners, including
   // when they fall well inside a phone or ultrawide display.
-  settings.lensExtentSq=current.ref&&!views?.solo?
+  settings.lensExtentSq=framed?
     fit*fit*(aspect*aspect+1)/(referenceAspect*referenceAspect+1):1
   dirty=true
 }
@@ -133,9 +162,37 @@ function resize(){
   renderer.resize(art.clientWidth,art.clientHeight)
 }
 
-function switchStudy(i) {
-  if(!renderer || i<0 || i>=studies.length || current===studies[i])return
+function prepareStudy(study){
+  if(study.live)return
+  study.live=study.create()
+  const {scene,camera,target}=study.live
+  const range=camera.isOrthographicCamera?1:camera.position.distanceTo(target)
+  study.homeDistance=range
+  study.span=camera.isOrthographicCamera?
+    (camera.right-camera.left)/aspectOf(study):2/camera.projectionMatrix.elements[5]
+  if(camera.view?.enabled)study.shift={...camera.view}
+  study.referencePlane={origin:target.clone(),height:study.span*range}
+  study.live.lines=viewLines(scene,camera,study.id)
+  study.live.clock=createPlayback()
+  study.settings=initial(study)
+  if(study.settings.cardOrbit!=null&&query.has('cards')){
+    const rhythm=query.get('cards')
+    study.settings.cardOrbit=rhythm!=='0'
+    study.settings.cardLock=rhythm==='locked'
+    if(Object.hasOwn(rhythms,rhythm))study.settings.cardRhythm=rhythm
+  }
+}
+
+function switchStudy(study,fromReel=false) {
+  pendingScene=null
+  if(!renderer||!study)return
+  if(current===study){refresh();return}
+  if(!fromReel&&reel)ui.exitRecording()
   if(orbit){
+    recording.exit()
+    compare.hidden=true
+    settings.drawing=0
+    endGrabTrack()
     grab?.dispose()
     notes?.dispose()
     grab=notes=null
@@ -145,39 +202,48 @@ function switchStudy(i) {
     refresh=null
   }
   const previous=settings
-  current=studies[i]
-  if(!current.live){
-    current.live=current.create()
-    const {scene,camera,target}=current.live
-    const range=camera.isOrthographicCamera?1:camera.position.distanceTo(target)
-    current.homeDistance=range
-    current.span=2/camera.projectionMatrix.elements[5]
-    if(camera.view?.enabled)current.shift={...camera.view}
-    if(camera.isOrthographicCamera)current.span=(camera.right-camera.left)/referenceAspect
-    current.referencePlane={origin:target.clone(),height:current.span*range}
-    current.live.lines=viewLines(scene,camera,current.id)
-    current.settings=initial(current)
+  current=study
+  split=50
+  // Decode behind the live scene so the first wipe already has its image.
+  if(current.ref){
+    original.src=current.ref
+    original.alt=current.title+' reference'
+    compare.style.setProperty('--paper',current.paper)
   }
+  divider.setAttribute('aria-label',current.ref?'Reference width':'Linework width')
+  referenceAspect=aspectOf(current)
+  prepareStudy(current)
   settings=current.settings
   if(previous){
     settings.strategy=previous.strategy
     settings.redraw=previous.redraw
+    // Keep the alley's coordinated drawing rates local to that study.
+    if(!settings.motionFrames && !previous.motionFrames){
+      for(const key of ['headFrames','handFrames','eyeFrames','inkRedraw'])settings[key]=previous[key]
+    }
+    settings.repaintMotion=previous.repaintMotion
+    settings.inkVariation=previous.inkVariation
     settings.linkPaper=previous.linkPaper
     if(previous.linkPaper){
       for(const k of ['vignette','surfaces','patchSize','torn','softness','keepInk','worldCut','slope','bottomCut','clipSpace','clipRoll','clipTilt','clipRough','clipModels','clipProfile'])settings[k]=previous[k]
     }
   }else{
-    const edge=Number(new URLSearchParams(location.search).get('edge'))
+    const edge=Number(query.get('edge'))
     if(edge>0&&edge<=1)settings.vignette=edge
   }
   scene=current.live
+  // Enter each loop on its opening composition. A requested hold at
+  // startup and the reel's own clock take precedence.
+  if(!fromReel && scene.loopSeconds)time=0
   const box=!!scene.lab
   art.classList.toggle('boxStudy',box)
-  if(box)compare.hidden=true
   portrait=false
   resize()
   art.setAttribute('aria-label',box?'Drag a solid to grab it. Scroll while holding for depth. Drag elsewhere to orbit.':'Drag to orbit the scene. Scroll to zoom. Double-click to reset.')
-  if(!previous&&box&&new URLSearchParams(location.search).get('light')==='dark')settings.dark=true
+  if(!previous&&box){
+    if(query.get('light')==='light')settings.dark=false
+    if(query.has('unpaint'))settings.notes=false
+  }
   orbit=new OrbitControls(scene.camera,art)
   // OrbitControls installs an inline "auto" cursor. The drawing surface
   // owns its pointer, grab and paint-lifting states.
@@ -198,7 +264,7 @@ function switchStudy(i) {
     orbit.minDistance=3.85
     orbit.maxDistance=11.2
     orbit.rotateSpeed=.23
-    grab=grabControls(art,scene,settings,orbit,()=>!lifting&&compare.hidden)
+    grab=grabControls(art,scene,settings,orbit,()=>!reel&&!lifting)
     notes=makeBoxNotes(art,scene,settings,change)
     const start=scene
     scene.ready.then(()=>{if(scene===start)dirty=true},fail)
@@ -214,14 +280,30 @@ function switchStudy(i) {
   }
   orbit.update()
   orbit.saveState()
-  orbit.autoRotateSpeed=2.4
   views=makeViews(scene,current.id,orbit)
   if(current.id==='night')orbit.rotateSpeed=.23
   if(views.list.length)views.set(0)
-  orbit.addEventListener('change',()=>{dirty=true})
+  orbit.addEventListener('change',()=>{cameraMoved=true})
+  orbit.addEventListener('start',stopTurnaround)
   orbit.enabled=!lifting
-  refresh=makeStudio(gui,settings,current,{scene,views,notes,ui,change})
-  if(!compare.hidden)setCompare(true)
+  recording=makeRecording({
+    frame:$('#frame'),comparison:compare,image:original,study:current,aspect:referenceAspect,settings,
+    begin(){
+      if(lifting)setLifting(false)
+      if(settings.topology||settings.lineOnly){
+        settings.topology=settings.lineOnly=false
+        change()
+      }
+      dirty=true
+    },
+    changed(){dirty=true;refresh?.()},
+    manual(){reel=false}
+  })
+  const updateStudio=makeStudio(gui,settings,current,{scene,views,notes,ui,change,recording})
+  refresh=()=>{
+    picker.refresh(current,settings)
+    updateStudio()
+  }
   document.title=current.title+' · Pen & Wash'
   if(location.hash!=='#'+current.id)history.replaceState(null,'','#'+current.id)
   change()
@@ -237,16 +319,12 @@ function setLifting(active){
   art.classList.toggle('lifting',active)
   refresh?.()
 }
-function setCompare(show){
-  if(show){
-    if(!current.ref)return
-    if(lifting)setLifting(false)
-    if(!split)moveDivider(50)
-    original.src=current.ref
-    original.alt=current.title+' reference'
-  }
+function setCompare(show,value=split||50){
+  ui.exitRecording()
+  if(show&&lifting)setLifting(false)
+  if(!show&&document.activeElement===divider)art.focus({preventScroll:true})
   compare.hidden=!show
-  refresh?.()
+  moveDivider(value)
 }
 function resetStudy(){
   setLifting(false)
@@ -266,6 +344,12 @@ function togglePlay(){
   ui.playing=!playing
   refresh()
 }
+function stopTurnaround(){
+  if(turnaround){
+    turnaround=null
+    refresh()
+  }
+}
 function resetBodies(){
   grab?.end()
   scene?.lab?.physics?.reset()
@@ -275,13 +359,18 @@ function stepFrame(delta){
   if(scene?.lab)step=delta>0?1/timelineFps:0
   if(playing)togglePlay()
   time=Math.max(0,Math.round(time*timelineFps)+delta)/timelineFps
-  dirty=true
+  seeking=true
 }
 art.addEventListener('dblclick',()=>{if(!lifting)resetCamera()})
 function moveDivider(value){
   split=Math.min(100,Math.max(0,value))
-  compare.style.setProperty('--split',split+'%')
+  compare.style.setProperty('--offset',split/100-.5)
   divider.setAttribute('aria-valuenow',split)
+  if(!current.ref){
+    settings.drawing=ui.split/100
+    dirty=true
+  }
+  picker.setSplit(ui.split)
 }
 // This narrow handle is a sibling of OrbitControls' event surface.
 // The reference itself is transparent to mouse, touch and wheel events.
@@ -291,9 +380,8 @@ divider.addEventListener('pointerdown',e=>{
 })
 divider.addEventListener('pointermove',e=>{
   if(!divider.hasPointerCapture(e.pointerId))return
-  const {left,width}=compare.getBoundingClientRect()
+  const {left,width}=(current.ref?original:compare).getBoundingClientRect()
   moveDivider(Math.round((e.clientX-left)*100/width))
-  refresh()
 })
 divider.addEventListener('lostpointercapture',()=>{if(!split)setCompare(false)})
 divider.addEventListener('keydown',e=>{
@@ -303,7 +391,6 @@ divider.addEventListener('keydown',e=>{
   e.stopPropagation()
   e.preventDefault()
   ui.split=Math.max(0,value)
-  refresh()
 })
 art.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0||!lifting)return
@@ -316,68 +403,169 @@ art.addEventListener('pointerdown',e=>{
 window.addEventListener('keydown',e=>{
   if(!scene||e.metaKey||e.ctrlKey||e.altKey)return
   if(e.key==='Escape'){
-    if(scene.lab?.physics?.held)grab.end()
+    if(reel||recording.active){
+      ui.exitRecording()
+      picker.show(true)
+    }
+    else if(scene.lab?.physics?.held)grab.end()
     else if(lifting)setLifting(false)
+    else if(picker.expanded)picker.togglePanel()
     else if(!compare.hidden)setCompare(false)
-    else if(gui.domElement.style.display==='none')gui.show()
-    else gui.close()
+    else if(picker.hidden)picker.show(true)
     return
   }
-  if(e.target.matches('input,select,textarea'))return
-  if(e.key===' '&&e.target.matches('button:focus-visible'))return
+  if(e.target.matches('input:not(#reveal),select,textarea'))return
+  if(e.target.id==='reveal'&&e.key.startsWith('Arrow'))return
+  if(e.key===' '&&e.target.matches('button'))return
   const key=e.key.toLowerCase()
   const i=studies.indexOf(current)
-  const toggle=()=>gui.show(gui.domElement.style.display==='none')
   const controls={
-    ' ':togglePlay,'0':resetCamera,f:toggle,s:toggle,h:toggle,
+    ' ':togglePlay,'0':resetCamera,f:picker.toggle,s:picker.togglePanel,h:picker.toggle,
     t:()=>{settings.topology=!settings.topology;change()},
     l:()=>{settings.lineOnly=!settings.lineOnly;change()},
-    r:()=>{if(notes){settings.notes=!settings.notes;change()}else setCompare(compare.hidden)},
-    arrowleft:()=>switchStudy((i+studies.length-1)%studies.length),arrowright:()=>switchStudy((i+1)%studies.length),
+    r:()=>{
+      if(recording.active)ui.exitRecording()
+      else if(notes){settings.notes=!settings.notes;change()}
+      else setCompare(compare.hidden)
+    },
+    arrowleft:()=>switchStudy(studies[i<=0?studies.length-1:i-1]),
+    arrowright:()=>switchStudy(studies[(i+1)%studies.length]),
     b:()=>{if(notes)resetBodies()},d:()=>{if(notes){settings.dark=!settings.dark;change()}},
     g:()=>{settings.vignette=settings.vignette?0:.28;change()},
     v:()=>frameView((views.active+1)%(views.list.length+1)),
-    o:()=>{if(views.list.length){ui.spin=!ui.spin;refresh()}},
+    o:ui.toggleTurnaround,
     ',':()=>stepFrame(-1),'.':()=>stepFrame(1),
-    '[':()=>orbit.rotateLeft(Math.PI/12), ']':()=>orbit.rotateLeft(-Math.PI/12),
+    '[':()=>{stopTurnaround();orbit.rotateLeft(Math.PI/12)},
+    ']':()=>{stopTurnaround();orbit.rotateLeft(-Math.PI/12)},
   }
   if(controls[key]){e.preventDefault();controls[key]()}
-  if(/^[1-9]$/.test(key))switchStudy(Number(key)-1)
+  if(/^[1-9]$/.test(key))switchStudy(studies[Number(key)-1])
 })
 
+function endGrabTrack(){
+  reelGrab?.dispose()
+  reelGrab=null
+}
+
+function startReel(){
+  endGrabTrack()
+  resetCamera()
+  time=0
+  reel=true
+  ui.playing=true
+  art.focus({preventScroll:true})
+  picker.show(false)
+  for(const id of reelScenes){
+    const study=studies.find(s=>s.id===id)
+    prepareStudy(study)
+    if(study.ref){
+      const plate=new Image()
+      plate.src=study.ref
+      plate.decode().catch(fail)
+    }
+  }
+}
 function animate(now){
   if(failed)return
   const elapsed=previous?Math.min((now-previous)/1000,.1):0
-  if(orbit.autoRotate&&!lifting)orbit.update(elapsed)
-  if(playing)time+=elapsed
+  if(!lifting)turnaround?.(elapsed)
+  if(playing&&!(reel&&scene.lab&&!scene.lab.physics))time+=elapsed
   previous=now
-  const held=scene.lab?.physics?.held
-  if(playing||dirty||held){
-    scene.update(time,(playing||held)?elapsed:step,settings)
+  if(!reel&&reelGrab)endGrabTrack()
+  const held=!reel&&scene.lab?.physics?.held
+  if(playing||dirty||held||cameraMoved||seeking||scene.clock.pending){
+    let poseTime=scene.loopSeconds ? time%scene.loopSeconds : time
+    if(reel){
+      const shot=reelFrame(time)
+      if(current.id!==shot.id)switchStudy(studies.find(s=>s.id===shot.id),true)
+      recording.apply(shot.frame)
+      poseTime=shot.local
+    }else if(recording.loop){
+      recording.tick(time)
+      poseTime=time%recording.seconds
+    }
+    // While paused, continue the current orbit hold only during a drag
+    // and its final settle. Switching to wall time would jump the angle.
+    if(playing||dirty)viewTime=poseTime
+    else if(cameraMoved||scene.clock.pending)viewTime+=elapsed
+    const drawing=scene.clock.sample(poseTime,settings,{
+      camera:scene.camera,force:dirty,moved:cameraMoved,viewSeconds:viewTime
+    })
+    // The reel hand follows the same held transform as its solid.
+    if(reel&&scene.lab?.physics){
+      reelGrab??=showGrabTrack(art,scene,settings)
+      reelGrab.draw(drawing.time)
+    }
+    const inspectGrab=scene.lab&&!playing&&(held||step)
+    if(drawing.update||inspectGrab){
+      const dt=(playing||held)?elapsed:step
+      scene.update(drawing.time,reel&&scene.lab?0:dt,settings,drawing.view,views.solo)
+      scene.lines(undefined,drawing.view)
+    }else if(playing&&!reel){
+      // Rapier keeps integrating between poses. Picking and note anchors
+      // continue to see the last displayed transform until the next pose.
+      scene.lab?.physics?.step(elapsed,false)
+    }
     step=0
-    scene.lines()
     // Orthographic orbit zooms the lens. Perspective orbit dollies.
     const zoom=scene.camera.isOrthographicCamera?scene.camera.zoom:current.homeDistance/orbit.getDistance()
-    renderer.render(scene,time,settings,views.solo,zoom)
+    if(drawing.present||inspectGrab){
+      scene.beforeRender?.(scene.camera,settings)
+      renderer.render(scene,drawing,settings,views.solo,zoom)
+    }
     grab?.draw()
     notes?.draw()
     dirty=false
+    cameraMoved=false
+    seeking=false
   }
   requestAnimationFrame(animate)
 }
-function fromHash(){
-  switchStudy(Math.max(0,studies.findIndex(s=>s.id===location.hash.slice(1))))
+async function selectStudy(id){
+  let study=studies.find(s=>s.id===id)
+  if(!study&&sceneList.some(s=>s.id===id)){
+    // A newer selection can supersede the first archive download.
+    pendingScene=id
+    const all=await studioStudies()
+    if(pendingScene!==id)return
+    study=all.find(s=>s.id===id)
+  }
+  if(!study&&current===studies[0])history.replaceState(null,'','#'+current.id)
+  switchStudy(study??studies[0])
 }
 async function start(){
   renderer=await makeRenderer($('#gpu'),fail)
   gui=new GUI({width:252})
-  gui.open()
-  fromHash()
-  window.addEventListener('hashchange',fromHash)
+  picker=makePicker(gui,ui)
+  if(query.has('reel')){
+    switchStudy(studies[0])
+    startReel()
+  }else{
+    await selectStudy(location.hash.slice(1))
+    const model=Number(query.get('turntable'))
+    const seek=Number(query.get('t'))
+    if(query.has('loop')){ui.loop(true);picker.show(false)}
+    else{
+      // A held pose and a moving camera can be inspected independently.
+      if(query.has('t')&&Number.isFinite(seek)&&seek>=0&&!scene.lab){
+        time=Math.round(seek*timelineFps)/timelineFps
+        ui.playing=false
+        refresh()
+      }
+      if(Number.isInteger(model)&&views.list[model-1]?.length===2){
+        frameView(model,current.id!=='bar')
+        if(query.get('clay')==='1')recording.clay=100
+        ui.toggleTurnaround()
+      }
+    }
+  }
+  window.addEventListener('hashchange',()=>selectStudy(location.hash.slice(1)).catch(fail))
   document.addEventListener('visibilitychange',()=>{previous=0;dirty=true})
   new ResizeObserver(resize).observe(art)
   if(!failed)$('#loading').hidden=true
   document.body.classList.add('ready')
-  animate(performance.now())
+  // Use the same clock for every frame. The first RAF timestamp can
+  // precede performance.now() when WebGPU finishes loading mid-frame.
+  requestAnimationFrame(animate)
 }
 start().catch(fail)

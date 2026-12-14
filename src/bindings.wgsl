@@ -1,7 +1,7 @@
 struct Frame {
   view: mat4x4f,
   projection: mat4x4f,
-  // width, height, clockTime, cel
+  // width, height, clockTime, ink exposure
   screen: vec4f,
   // strategy, palette, station, scaleOnModel
   mode: vec4f,
@@ -39,14 +39,22 @@ struct Frame {
   // Cornell only. Inverse transforms, local half extents & sphere radius.
   inverseBody: array<mat4x4f,3>,
   bounds: array<vec4f,3>,
+  // emitter size, power, bounce, world-space wash lift
   room: vec4f,
   // Stamp, longitudinal and transverse frequencies, pigment contrast.
   brush: vec4f,
-  // Spatial cut enabled, height, roughness, shaped edge.
+  // Spatial cut (0 off, 1 open, 2 sealed), height, roughness, shaped edge.
   clip: vec4f,
   edge: array<vec4f,4>,
   // Drying band strength and bristle contrast.
   filbert: vec2f,
+  leftCut: f32,
+  penShift: f32,
+  heldProjection: mat4x4f,
+  // refraction, ripple amplitude, reflected light, loop phase in radians
+  water: vec4f,
+  // Two moving ripple sources in the water mesh's planar UV frame.
+  springs: vec4f,
 }
 struct Draw {
   model: mat4x4f,
@@ -60,11 +68,21 @@ struct Draw {
   // seed, unink, geometryId, stroke(1 if ink, 0 otherwise)
   info: vec4f,
   reserve: vec4f,
-  // skinned, morph, sprite (1) or negative wash ID, opacity or layer shift
+  // skinned, morph, sprite (1) or negative wash ID / nib flag, opacity or layer shift
   params: vec4f,
   accent: vec4f,
   reflected: vec4f,
   clipFromWorld: mat4x4f,
+  // Head-local view direction and drawing group, then curve parameters
+  // and the artist's strength. Zero group bypasses portrait corrections.
+  turn: vec4f,
+  fit: vec4f,
+  // Optional pigment for a signed final glaze. Negative strength uses
+  // the default undertone channel before the first coat.
+  glaze: vec4f,
+  view: mat4x4f,
+  // Pivot offset in NDC, eye depth change, and image scale (zero for live).
+  card: vec4f,
 }
 struct Vertex {
   @builtin(position) pos: vec4f,

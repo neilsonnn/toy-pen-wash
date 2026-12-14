@@ -390,7 +390,7 @@ function turnback(w,s,build,edge){
 
   // The hem follows the posed wrist; the opposite selvage is sewn to the
   // sleeve. Both are exact shared positions including under a full bend.
-  const skinEdge=i=>palmSurface(s,(i+20)%48/48,1/6)
+  const skinEdge=i=>palmSurface(s,(i+20)%48/48,0)
   const wrist=i=>skinEdge(i).lerp(skinEdge(i+24),-.024)
   const bridge=mesh(cotton,48,1,(u,v,i)=>{
     if(v)return fold(i)
@@ -401,6 +401,10 @@ function turnback(w,s,build,edge){
   for(let i=0;i<=48;i++)bridge.attributes.skinIndex.setX(i,hand)
   bind('Hand'+s)
   mesh(cotton,48,1,(u,v,i)=>v?wrist(i):skinEdge(i))
+  // Close the inside of the shirt so the back of the palm cannot show
+  // through the open end of a sleeve sliced by the picture's lower edge.
+  const center=skinEdge(0).lerp(skinEdge(24),.5)
+  mesh(cotton,48,1,(u,v,i)=>v?skinEdge(i):center)
   line(Array.from({length:25},(_,i)=>wrist(i+26)),1.21,pen,1)
 }
 

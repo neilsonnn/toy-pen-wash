@@ -1,12 +1,15 @@
+import { markDelayed } from './orbit-cards.js'
+import { characterTime } from './character-time.js'
 import * as T from 'three'
-import { V,Q,sin,sqrt,both,bell,atelier,pigment,brim,underside,felt,wool,lapel,pocket,silk,ear,hair,skin } from './boss-tools.js'
+import { V,Q,sin,sqrt,both,atelier,pigment,brim,underside,felt,wool,lapel,pocket,silk,ear,hair,skin,knuckle } from './boss-tools.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
-import { face,complexion } from './boss-face.js'
-import { layerColors } from './paint.js'
+import { face,complexion,sleepingComplexion } from './boss-face.js'
+import { layerColors,glazeColor } from './paint.js'
 import { eyeControls } from './portrait-eyes.js'
+import { exhale } from './boss-smoke.js'
 import { hat,fitFedora } from './boss-hat.js'
 import { jacket,limbs,poseCollar } from './boss-body.js'
-import { hand,digitPaths,inHand,cigaretteStart } from './boss-hand.js'
+import { hand,digitPaths,inHand,cigaretteStart,cigaretteAxis } from './boss-hand.js'
 
 import { replaceFigures,sameMeasurements,fitMeasurements } from './figure-fit.js'
 import { makeLookAt } from './look-at.js'
@@ -76,8 +79,33 @@ function raise(bones,endpoint){
   orient(bones['Hand-1'],Q())
 }
 
+export const bossCycle=12
+
+function beat(t,a,b,c,d){
+  return T.MathUtils.smoothstep(t,a,b)*(1-T.MathUtils.smoothstep(t,c,d))
+}
+
+// A quick change of aim followed by a held drawing. Keep the opening
+// gaze through the first beat and return to it before the loop joins.
+function glance(t){
+  return -.64*beat(t,1,1.15,2.06,2.24)
+    +.96*beat(t,3.96,4.12,5.89,6.06)
+    -.76*beat(t,5.97,6.12,7.02,7.2)
+    +.46*beat(t,8.38,8.5,9.32,9.53)
+    -.39*beat(t,9.44,9.6,10.57,10.73)
+}
+
+function blink(t){
+  return 1-Math.max(
+    beat(t,1.99,2.08,2.15,2.32),
+    beat(t,3.87,3.97,4.04,4.2),
+    beat(t,5.76,5.91,6,6.24),
+    beat(t,9.25,9.36,9.48,9.7))
+}
+
 function pose(root,index,m){
   const middle=index===0,left=index===1
+  root.visible=middle
   const bones={}
   root.traverse(o=>{if(o.isBone)bones[o.name]=o})
   root.name=['Boss · central','Boss · profile','Boss · eyes closed'][index]
@@ -91,7 +119,16 @@ function pose(root,index,m){
   // eyelid and face materials intact for the animated eye controller.
   const rose=pigment('skin','#ffdfd6','#fcd8c9',.076)
   const source=root.children.find(o=>o.material===underside)
-  if(!middle){
+  if(middle){
+    const palm=pigment('skin','#ffddc0','#f9c4ad',.07,'#ffe8dc',{seed:205.87142})
+    const rim=pigment('skin','#ffdec2','#fdd4bf')
+    for(const mesh of root.children){
+      if(mesh.material===knuckle){
+        mesh.userData.pigment=palm.userData.pigment
+        layerColors(mesh,'#f3ab6b',1,brim,0)
+      }else if(mesh.material===ear)mesh.userData.pigment=rim.userData.pigment
+    }
+  }else{
     const replacements=new Map([
       [wool,pigment('cloth','#b1b7da','#757994',.13,'#cad3ea',{unink:1,seamInk:left?.07:1})],
       [lapel,pigment('cloth','#929ac0','#777c91',.09,'#c1c6e5',{unink:1,seamInk:left?.22:1})],
@@ -115,9 +152,10 @@ function pose(root,index,m){
   const eyes=eyeControls(bones.Head)
   root.traverse(mesh=>{
     if(mesh.material!==complexion)return
-    if(left)mesh.userData.pigment=rose.userData.pigment
-    layerColors(mesh,middle?'#cf6236':left?'#a65945':'#f2b588',m.flush*(middle?.781:left?.711:.15),
-      source.material,m.bounce*(middle?.469:left?.734:.12),left?1.94:0)
+    glazeColor(mesh,'#b84628',middle?m.flush:0)
+    if(!middle)mesh.userData.pigment=(left?rose:sleepingComplexion).userData.pigment
+    layerColors(mesh,middle?'#f59567':left?'#a65945':'#f2b588',m.flush*(middle?.9:left?.711:.15),
+      source.material,m.bounce*(middle?.328:left?.734:.12),left?1.94:middle?.34:0)
   })
   root.scale.setScalar(scale)
   bones.Pelvis.rotation.y=torsoAngle
@@ -131,7 +169,7 @@ function pose(root,index,m){
     bones['Knee'+s].rotation.x=.046
     bones['Ankle'+s].rotation.y=.235*s
     bones['Shoulder'+s].rotation.z=-.053*s
-    bones['Arm'+s].rotation.set(.091,.117*s,.142*s)
+    bones['Arm'+s].rotation.set(left&&s===1?-.098:.091,.117*s,.142*s)
     bones['Elbow'+s].rotation.set(-.345,.052*s,-.106*s)
     const hand=bones['Hand'+s]
     const Z=inHand(s,digitPaths[0][2]).sub(inHand(s,digitPaths[3][2])).normalize()
@@ -140,60 +178,51 @@ function pose(root,index,m){
     const X=V().crossVectors(Y,Z)
     hand.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(X,Y,Z)).invert()
     hand.quaternion.premultiply(Q(-s*.23,.20,s*.103))
+    if(index===2)bones['Brow'+s].position.y=-5
+    for(let j=0;j<5;j++){
+      const digit=bones['Digit '+s+' '+j],tip=bones['Tip '+s+' '+j]
+      const bend=sin(j*.63)
+      if(middle&&s===-1){
+        // The index and thumb hold the filter. Keep the free fingers
+        // in their relaxed opening curl without animating the pinch.
+        digit.rotation.y=j>0&&j<4?.013*bend:0
+        tip.rotation.y=1.42*digit.rotation.y
+      }else{
+        const forward=V(-s*.19,-1,.063-.022*j)
+        if(j===4)forward.set(-s*.13,-.77,.89)
+        const dir=forward.normalize().applyQuaternion(hand.quaternion.clone().invert())
+        const a=inHand(s,digitPaths[j][7]).sub(inHand(s,digitPaths[j][2])).normalize()
+        digit.quaternion.setFromUnitVectors(a,dir)
+        const hook=V(0,0,1).applyQuaternion(hand.quaternion.clone().multiply(digit.quaternion).invert())
+        tip.quaternion.setFromAxisAngle(hook,-s*(.16+.045*j+.018*bend))
+      }
+    }
   }
 
-  const follow=makeLookAt({neck:bones.Neck,head:bones.Head,
-    restNeck:bones.Neck.getWorldQuaternion(new T.Quaternion()),restHead:Q(headAngle,dip,roll),
-    eyes:(x,_y,open)=>eyes(open,Math.tanh(x*3.12))})
-  return (time,gaze,direction)=>{
-    const t=time+index*2.6
-    const breath=sin(t*1.52)
-    // Hold a true side view as he breathes. Let the hat dip and
-    // shoulders rise without turning the nose back toward the camera.
-    const shift=left?0:.016*sin(t*.927)+.007*sin(t*1.719)
-    const motion=.011*sin(t*1.41)
-    bones.Chest.rotation.set(.0067*breath,shift*.4,motion*.38)
-    bones.Neck.rotation.set(.007*breath,shift*.24,motion*.71)
-    const idle=gaze==='idle'
-    const glance=idle&&middle?bell(t%9.4-4.65,.58):0
-    const headRotation=Q(headAngle+shift+.079*glance,dip+motion-.024*glance,roll+.009*sin(t*.89))
-    orient(bones.Head,headRotation)
-    fitFedora(bones.Fedora,index)
+  // Solve the reference pose once per fit. The grip is authored with
+  // its axes in world space, so an identity wrist seats the filter.
+  const restHead=Q(headAngle,dip,roll)
+  orient(bones.Head,restHead)
+  fitFedora(bones.Fedora,index)
+  let smoke
+  if(middle){
+    const axis=cigaretteAxis.clone().normalize().applyQuaternion(restHead.clone().invert())
+    const bite=V(...bones.Head.userData.lipContact).addScaledVector(axis,-14)
+    bones.Head.userData.bite=bite.toArray()
+    raise(bones,bones.Head.localToWorld(bite).sub(cigaretteStart))
+    smoke=exhale(bones.Head,root)
+  }
 
-    const blink=index===2?0:gaze==='still'?1:1-bell(t%5.72-2.13,.097)-.977*bell(t%11.44-8.21,.077)
-    if(middle&&gaze==='camera')follow({direction,open:blink})
-    else eyes(blink,(left?.075:0)+(idle?.942*bell(t%9.4-4.31,.57)-.227*glance:0))
-    const lift=idle?bell(t%9.4-4.44,.61):0
-    for(const s of both){
-      const brow=bones['Brow'+s]
-      brow.rotation.z=s*(.018*sin(.81*t)+lift*(s>0?.079:-.031))
-      brow.position.y=(s>0?3.08:1.31)*lift-(index===2?5:3.2*(1-blink))
-      if(!middle||s===1){
-        bones['Arm'+s].rotation.x=(left&&s===1?-.098:.091)+motion
-        bones['Elbow'+s].rotation.x=-.345+.019*breath
-      }
-      for(let j=0;j<5;j++){
-        const variation=sin(t*1.65+j*.63)
-        const digit=bones['Digit '+s+' '+j]
-        digit.rotation.y=variation*(middle&&s===-1?.012:.044)
-        const tip=bones['Tip '+s+' '+j]
-        tip.rotation.y=variation*(middle&&s===-1?.019:.058)
-        if(!middle||s===1){
-          const hand=bones['Hand'+s]
-          const forward=V(-s*.19,-1,.063-.022*j)
-          if(j===4)forward.set(-s*.13,-.77,.89)
-          const dir=forward.normalize().applyQuaternion(hand.quaternion.clone().invert())
-          const a=inHand(s,digitPaths[j][7]).sub(inHand(s,digitPaths[j][2])).normalize()
-          digit.quaternion.setFromUnitVectors(a,dir)
-          const hook=V(0,0,1).applyQuaternion(hand.quaternion.clone().multiply(digit.quaternion).invert())
-          tip.quaternion.setFromAxisAngle(hook,-s*(.16+.045*j+.018*variation))
-        }
-      }
-    }
-    if(middle){
-      const lip=bones.Head.localToWorld(V(-9,-128,164))
-      raise(bones,lip.sub(cigaretteStart))
-    }
+  const follow=makeLookAt({neck:bones.Neck,head:bones.Head,follow:0,
+    restNeck:bones.Neck.getWorldQuaternion(Q()),restHead,
+    eyes:(x,_y,open)=>eyes(open,Math.tanh(x*3.12))})
+  return (time,gaze,direction,eyeTime)=>{
+    smoke?.(time)
+    if(index===2){eyes(0,0);return}
+    const t=(eyeTime+index*2.6)%bossCycle
+    const open=gaze==='still'?1:blink(t)
+    if(middle&&gaze==='camera')follow({direction,open})
+    else eyes(open,(left?.075:0)+(gaze==='idle'?glance(t):0))
   }
 }
 
@@ -205,17 +234,20 @@ export function createBoss(values={}){
   camera.lookAt(target)
   const direction=V()
   let measurements,motion
-  function update(t,dt,settings){
+  function update(t,dt,settings,view=camera,solo=false){
+    if(!solo&&settings?.supportingPortraits!=null){
+      scene.children[1].visible=scene.children[2].visible=settings.supportingPortraits
+    }
     const gaze=settings?.gaze??'idle'
-    camera.getWorldDirection(direction).negate()
-    for(const animate of motion)animate(t,gaze,direction)
+    view.getWorldDirection(direction).negate()
+    const {body,eyes}=characterTime(t,settings)
+    for(const animate of motion)animate(body,gaze,direction,eyes)
   }
   function refit(values,marks=[]){
     const m=fitMeasurements(bossSections,values)
     if(sameMeasurements(measurements,m))return false
     const central=tailor(m)
     const portraits=[central,clone(central),clone(central)]
-    replaceFigures(scene,portraits,marks)
     motion=portraits.map((root,index)=>{
       const rig=root.children.find(o=>o.isSkinnedMesh).skeleton
       root.traverse(o=>{
@@ -224,10 +256,12 @@ export function createBoss(values={}){
       })
       return pose(root,index,m)
     })
+    for(const actor of portraits)markDelayed(actor,actor.getObjectByName('Head'))
+    replaceFigures(scene,portraits,marks)
     measurements=m
     update(0)
     return true
   }
   refit(values)
-  return {scene,camera,target,update,refit,get measurements(){return measurements}}
+  return {scene,camera,target,update,refit,loopSeconds:bossCycle,get measurements(){return measurements}}
 }
