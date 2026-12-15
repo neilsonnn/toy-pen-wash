@@ -3,7 +3,7 @@ struct Frame {
   projection: mat4x4f,
   // width, height, clockTime, ink exposure
   screen: vec4f,
-  // strategy, palette, reserved, scaleOnModel
+  // strategy, palette, held optical cards, scaleOnModel
   mode: vec4f,
   // wet, rough, coverage, viewAware
   style: vec4f,
@@ -32,7 +32,8 @@ struct Frame {
   // Fixed pigment boundary in world coordinates, measured in frame heights
   plane: vec4f,
   fromLight: mat4x4f,
-  // sequence, shadow load, depth bias and diffusion
+  // Lighting (-2 world sun, -1 pigment shadows, 0 studio, 1 optics, 2/3 room),
+  // shadow load, depth bias and diffusion.
   lighting: vec4f,
   // follow surfaces, patch scale, vignette, broad background wash
   flow: vec4f,
@@ -69,7 +70,9 @@ struct Draw {
   accent: vec4f,
   reflected: vec4f,
   clipFromWorld: mat4x4f,
-  padding: array<vec4f,2>,
+  // Shared pigment across a group of forms, RGB and strength.
+  wash: vec4f,
+  padding: vec4f,
   // Optional pigment for a signed final glaze. Negative strength uses
   // the default undertone channel before the first coat.
   glaze: vec4f,

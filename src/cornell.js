@@ -169,7 +169,6 @@ export function createCornell(){
   const lab={parts,walls,panel,tall,low,ball}
   const ready=createBoxPhysics(parts).then(physics=>{lab.physics=physics})
   function update(time,dt,settings,view=camera){
-    lab.physics?.step(dt)
     scene.background=settings.dark?black:null
     for(const detail of details){
       if(!settings.viewAware){detail.visible=true;continue}

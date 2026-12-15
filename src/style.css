@@ -3,7 +3,8 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #frame,#loading{position:fixed;inset:0}
 #art,#comparison,#wipe{position:absolute;inset:0}
 #art{cursor:grab;touch-action:none;outline:none}
-#art:active{cursor:grabbing}
+#art:active,#art.holding{cursor:grabbing}
+#art.canGrab{cursor:pointer}
 #art.lifting{cursor:crosshair}
 #gpu{display:block;width:100%;height:100%}
 #loading{display:grid;place-content:center;padding:8%;background:#faf8f5}
@@ -59,18 +60,29 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #tools :is(button:focus-visible,#track:has(:focus-visible)){
   outline:2px dashed var(--accent);outline-offset:2px;border-radius:6px
 }
-#picker,#settings{top:var(--top)}
-#tools:not(.dark) :is(#picker,#settings){filter:drop-shadow(0 0 1.25px var(--halo)) drop-shadow(0 0 3px var(--halo))}
+#picker,#slow-physics,#settings{top:var(--top)}
+#tools:not(.dark) :is(#picker,#slow-physics,#settings){filter:drop-shadow(0 0 1.25px var(--halo)) drop-shadow(0 0 3px var(--halo))}
 /* Let the pen reverse over light areas of a dark scene or its comparison.
    Keep the red selection ring and thumb in normal ink. */
-#tools.dark #picker svg:not(.thumb),#tools.dark #settings{mix-blend-mode:difference}
+#tools.dark #picker svg:not(.thumb),#tools.dark #settings,
+#tools.dark #slow-physics[aria-pressed=false]{mix-blend-mode:difference}
 #picker{
-  position:absolute;left:var(--left);width:min(320px,100vw - var(--left) - var(--right) - 58px);
+  position:absolute;left:var(--left);width:938px;
+  max-width:calc(100vw - var(--left) - var(--right) - 98px);
   pointer-events:none
 }
 #picker :is(button,label,input){pointer-events:auto}
-#scenes{display:grid;grid-template-columns:88fr 109fr 107fr;gap:2.6%}
+#scenes{display:grid;grid-template-columns:88fr 109fr 107fr 88fr 74fr 81fr 96fr 56fr 72fr 111fr;column-gap:1%}
 #scenes button{height:44px}
+@media(max-width:910px){
+  #picker{width:490px}
+  #scenes{grid-template-columns:88fr 109fr 107fr 88fr 90fr}
+  #scenes button{height:34px}
+  #scenes svg{max-height:30px}
+  #scenes button[data-scene="orb"] svg{width:44%}
+  #scenes button[data-scene="neon"] svg{width:68%}
+  #scenes button[data-scene="hillside"] svg{width:74%}
+}
 #scenes svg{margin:auto;width:80%;transform:rotate(-1.7deg)}
 #scenes button:nth-child(2) svg{transform:rotate(.7deg)}
 #scenes button::after{
@@ -81,7 +93,7 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #scenes [aria-pressed=true]::after{opacity:1}
 #scenes button:nth-child(2)::after{transform:rotate(2.5deg)}
 #scenes button:nth-child(3)::after{transform:rotate(-2deg)}
-#compare-tools{display:flex;align-items:center;gap:6%;padding-left:3%;margin-top:1px}
+#compare-tools{max-width:320px;display:flex;align-items:center;gap:6%;padding-left:min(3%,14px);margin-top:1px}
 #compare-tools label{width:25%}
 #compare-tools label svg{width:100%;stroke-width:1.58;transform:rotate(-2deg)}
 #picker.linework .reference,#picker:not(.linework) .linework{display:none}
@@ -100,22 +112,28 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #reset-view,#turnaround{width:40px;height:40px}
 #turnaround{margin-right:-6%}
 #turnaround svg{width:28px;margin:auto}
-#tools #turnaround[aria-pressed=true]{color:var(--accent)}
+#tools :is(#turnaround,#slow-physics)[aria-pressed=true]{color:var(--accent)}
 #reset-view svg{width:25px;margin:auto}
-#tools #settings{position:fixed;width:44px;height:44px;right:var(--right)}
+#tools :is(#settings,#slow-physics){position:fixed;width:44px;height:44px;right:var(--right)}
+#tools #slow-physics{right:calc(var(--right) + 46px)}
+#slow-physics svg{width:28px;margin:auto}
 #settings svg{width:29px;margin:auto}
 #settings[aria-expanded=false] .close,#settings[aria-expanded=true] .sliders{display:none}
 @media(hover:hover){
-  #tools button:hover{color:var(--accent)}
+  #tools button:not(#slow-physics):hover{color:var(--accent)}
+  #slow-physics:hover svg{transform:scale(1.08)}
   #track:hover .thumb{transform:translateX(-50%) scale(1.13)}
+}
+@media(max-width:440px){
+  #scenes svg{width:90%}
 }
 @media(max-width:365px){
   #compare-tools{gap:5%}
   #reset-view,#turnaround{width:34px}
   #turnaround{margin-right:-5%}
 }
-@media(orientation:landscape) and (max-width:920px){
-  #picker{width:clamp(232px,35vw,320px)}
+@media(orientation:landscape) and (max-width:910px){
+  #picker{width:clamp(325px,52vw,440px)}
 }
 body .lil-gui.root.autoPlace{
   --panel-top:calc(var(--top) + 50px);
@@ -129,7 +147,7 @@ body .lil-gui.root.autoPlace{
 body .lil-gui.root>.title{display:none}
 body .lil-gui.root>.children{min-height:0;overscroll-behavior:contain}
 @media(max-width:660px){
-  body .lil-gui.root.autoPlace{--panel-top:calc(var(--top) + 92px)}
+  body .lil-gui.root.autoPlace{--panel-top:calc(var(--top) + 110px)}
 }
 
 /* The capture frame stays aligned at every point in a wipe, even if the

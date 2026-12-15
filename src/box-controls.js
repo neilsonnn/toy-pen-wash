@@ -10,7 +10,8 @@ export function grabControls(art,{lab,camera},settings,orbit,canGrab){
   const pointer=new Vector2(), normal=new Vector3(), target=new Vector3()
   let id=null, cursorDepth=0, hover=null, pending=null
   const meshes=lab.parts.map(p=>p.mesh)
-  const pickables=[...meshes,...lab.walls,lab.panel]
+  const pickables=[...meshes,...lab.walls]
+  if(lab.panel)pickables.push(lab.panel)
 
   function aim(e){
     const rect=art.getBoundingClientRect()
@@ -63,8 +64,9 @@ export function grabControls(art,{lab,camera},settings,orbit,canGrab){
     e.stopImmediatePropagation()
     aim(e)
     const distance=orbit.getDistance()
-    const step=e.deltaMode===0?.004:.09
-    cursorDepth=Math.min(distance+2,Math.max(.2,distance-2,cursorDepth+e.deltaY*step))
+    const reach=lab.depthRange??2
+    const step=reach*(e.deltaMode===0?.002:.045)
+    cursorDepth=Math.min(distance+reach,Math.max(.2,distance-reach,cursorDepth+e.deltaY*step))
     follow()
   }
   function end(e){

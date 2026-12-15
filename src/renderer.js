@@ -67,7 +67,8 @@ function uploadMesh(device,geometry) {
   }
   // In topology mode the same storage is addressed by triangle corner.
   // No expanded vertex stream, CPU edge list or second copy of a rig.
-  const vertices=buffer(data,GPUBufferUsage.VERTEX|GPUBufferUsage.STORAGE)
+  const dynamic=position.usage===T.DynamicDrawUsage
+  const vertices=buffer(data,GPUBufferUsage.VERTEX|GPUBufferUsage.STORAGE|(dynamic?GPUBufferUsage.COPY_DST:0))
   const index=geometry.index?.array
   const indices=index && buffer(index,GPUBufferUsage.INDEX|GPUBufferUsage.STORAGE)
   const format=index instanceof Uint16Array?'uint16':'uint32'
@@ -76,7 +77,31 @@ function uploadMesh(device,geometry) {
     indices?.destroy()
     geometry.removeEventListener('dispose',release)
   })
-  return {vertices,indices,format,nib,count:index?.length??position.count}
+  const count=index?.length??position.count
+  const refresh=dynamic?dynamicUpload(device,geometry,vertices,data,nib):null
+  return {vertices,indices,format,nib,refresh,
+    get count(){return Math.min(count,geometry.drawRange.count)}}
+}
+
+// Only meshes that deform need to retain their interleaved CPU copy.
+// Keep wash anchors and stroke seeds in the original pose. Update the
+// centreline with the cloth so a width change never pulls its seams off.
+function dynamicUpload(device,geometry,vertices,data,nib){
+  const {position,normal,undertone}=geometry.attributes
+  let version=position.version
+  return ()=>{
+    if(version===position.version)return
+    version=position.version
+    for(let i=0,p=0;i<position.count;i++,p+=vertexStride){
+      if(undertone)data[p+21]=undertone.getX(i)
+      for(let k=0;k<3;k++){
+        data[p+k]=position.array[i*3+k]
+        if(normal)data[p+3+k]=normal.array[i*3+k]
+      }
+    }
+    if(nib)writeStrokeAxes(geometry,data,14,vertexStride,21)
+    device.queue.writeBuffer(vertices,0,data)
+  }
 }
 
 function tile(device,map){
@@ -194,7 +219,7 @@ export async function makeRenderer(canvas,onLoss) {
       {binding:1,visibility:V,buffer:{type:'read-only-storage'}}
     ]),
     groupLayout([{binding:0,...sampled},{binding:1,...sampler}]),
-    groupLayout([{binding:3,visibility:F,texture:{sampleType:'depth'}},
+    groupLayout([{binding:2,...sampled},{binding:3,visibility:F,texture:{sampleType:'depth'}},
       {binding:4,visibility:F,sampler:{type:'comparison'}}]),
     groupLayout([5,6].map(binding=>({binding,visibility:V,buffer:{type:'read-only-storage'}}))),
   ]
@@ -227,9 +252,13 @@ export async function makeRenderer(canvas,onLoss) {
   const castMap=device.createTexture({label:'Light depth',size:[1536,1536],format:'depth32float',
     usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT})
   const castView=castMap.createView()
-  const castGroup=device.createBindGroup({layout:layouts[3],entries:[
-    {binding:3,resource:castView},{binding:4,resource:device.createSampler({...filter,compare:'less-equal'})}
+  const compare=device.createSampler({...filter,compare:'less-equal'})
+  const lightGroup=view=>device.createBindGroup({layout:layouts[3],entries:[
+    {binding:2,resource:view},{binding:3,resource:castView},{binding:4,resource:compare}
   ]})
+  const castGroup=lightGroup(fixed)
+  const opticalPasses=new WeakMap()
+  let opticalView,opticalGroup
   const softbox=new T.OrthographicCamera(-1650,1650,1400,-1400,10,11800)
   const meshes=new WeakMap(),rigs=new WeakMap(),decals=new WeakMap()
   const alignment=device.limits.minUniformBufferOffsetAlignment
@@ -239,6 +268,7 @@ export async function makeRenderer(canvas,onLoss) {
   const records=new Float32Array(capacity*stride/4)
   const draws=buffer(records.byteLength)
   const noLayers=new Float32Array(8)
+  const noWash=new Float32Array(4)
   const noGlaze=[0,0,0,-1]
   const drawUniform={buffer:draws,size:drawBytes}
   const rigid=bind(1,drawUniform,{buffer:buffer(64,GPUBufferUsage.STORAGE)})
@@ -246,7 +276,7 @@ export async function makeRenderer(canvas,onLoss) {
   const rgb=new T.Color()
   const cards=createCardView()
   const cuts=createCutFrames()
-  let lowerEdge,figureEdge
+  let lowerEdge,figureEdge,sampleCamera
   let painting,marks,flow,flowView,depth,colorView,inkView,zView,paperColor,frameId=0
 
   let penSamples,penDepth,fillSamples,fills,fillView,inkPass,inkSurface
@@ -296,6 +326,7 @@ export async function makeRenderer(canvas,onLoss) {
     frame[33]=height
   }
   function apply(settings,study){
+    sampleCamera=study.sampleCamera
     lowerEdge=study.lowerEdge
     figureEdge=settings.authored?figureReserve(study):null
     cuts.prepare(study,settings)
@@ -306,11 +337,15 @@ export async function makeRenderer(canvas,onLoss) {
     frame.set([settings.wetBands,settings.bristles],364)
     frame[275]=settings.backwash??0
     paperColor=frame.subarray(44,47)
+    softbox.zoom=study.shadowZoom??1
+    softbox.updateProjectionMatrix()
     softbox.position.fromArray(frame,48).multiplyScalar(5800)
     softbox.lookAt(0,0,0)
     softbox.updateMatrixWorld(true)
     matrix.multiplyMatrices(softbox.projectionMatrix,softbox.matrixWorldInverse).toArray(frame,252)
-    frame.set([0,settings.cast,.00023,1.2],268)
+    // Use the same world-space sun for surface shading and the depth map.
+    const lighting=study.worldLight?-2:study.pigmentShadows?-1:0
+    frame.set([lighting,settings.cast,.00023/softbox.zoom,1.2],268)
     if(study.id==='cornell'){
       frame[268]=settings.dark?3:2
       frame.set([settings.sourceSize,settings.power,settings.bounce,0],336)
@@ -348,7 +383,10 @@ export async function makeRenderer(canvas,onLoss) {
     pass.setBindGroup(2,buffers.triangles)
     pass.draw(buffers.count)
   }
-  function render({scene,camera,lab,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom){
+  function render({scene,camera:liveCamera,lab,optics,sealCut=false},{time,ink:cel,wash:timing,redraw,view:sample},settings,solo=false,zoom=liveCamera.zoom){
+    // Architectural scenes hold one camera for the entire exposure.
+    // All geometry, including the sky, keeps its world transform.
+    const camera=sampleCamera&&settings.cardOrbit&&!settings.cardLock?sample:liveCamera
     frameId++
     const wire=settings.topology
     // The isolated clay turntable shows the exact skinned surface.
@@ -405,7 +443,21 @@ export async function makeRenderer(canvas,onLoss) {
         frame.set(radius?[0,0,0,radius]:[size[0]/2,size[1]/2,size[2]/2,0],324+4*i)
       }
     }
-    const shadow=!wire&&!lab&&settings.cast>0?encoder.beginRenderPass({
+    let lighting=castGroup,optical
+    if(!wire&&optics){
+      if(!opticalPasses.has(optics))opticalPasses.set(optics,optics(device))
+      optical=opticalPasses.get(optics)
+      const holding=settings.cardOrbit&&(!cards.held.equals(camera.matrixWorldInverse)||!cards.projection.equals(camera.projectionMatrix))
+      frame[38]=Number(holding)
+      const field=optical.render(encoder,camera,frame,settings,holding?cards:null)
+      if(field!==opticalView){
+        opticalView=field
+        opticalGroup=lightGroup(field)
+      }
+      lighting=opticalGroup
+      frame[268]=1
+    }
+    const shadow=!wire&&!lab&&!optics&&settings.cast>0?encoder.beginRenderPass({
       label:'Painted cast shadows',
       colorAttachments:[],depthStencilAttachment:{view:castView,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}
     }):null
@@ -446,13 +498,14 @@ export async function makeRenderer(canvas,onLoss) {
         pass.setPipeline(seedInk)
         pass.setBindGroup(0,inkSurface)
         pass.draw(3)
+        optical?.ink(pass,flowView,colorView)
       }
       if(!objects.length)continue
       pass.setPipeline(pipelines[wire?6:kind])
       pass.setBindGroup(0,common)
       let active=common
       const localWash=!wire&&animatedWash&&(kind===0||kind===5)
-      if(!wire&&(kind===0||kind===5))pass.setBindGroup(2,castGroup)
+      if(!wire&&(kind===0||kind===5))pass.setBindGroup(2,lighting)
       for(const o of objects){
         const g=o.geometry,m=o.material
         if(localWash){
@@ -464,10 +517,11 @@ export async function makeRenderer(canvas,onLoss) {
           buffers=uploadMesh(device,g)
           meshes.set(g,buffers)
         }
+        buffers.refresh?.()
         const start=count*stride/4
         if(count>=capacity)throw Error('Draw buffer capacity exceeded')
         o.matrixWorld.toArray(records,start)
-        const root=settings.cardOrbit?delayedRoot(o):null
+        const root=settings.cardOrbit&&!sampleCamera?delayedRoot(o):null
         const shift=root?cards.transform(root):null
         if(shift)shift.toArray(records,start+108)
         else records.fill(0,start+108,start+112)
@@ -503,6 +557,7 @@ export async function makeRenderer(canvas,onLoss) {
         records[start+54]=o.isSprite?1:nib?-1:-pickup
         records[start+55]=o.userData.layerShift??m.opacity
         records.set(o.userData.layers??noLayers,start+56)
+        records.set(m.userData.wash??noWash,start+80)
         records.set(o.userData.glaze??noGlaze,start+88)
         pass.setBindGroup(1,o.isSkinnedMesh?skin(o):rigid,[count*stride])
         if(frame[344])cuts.matrix(o,clipping===2).toArray(records,start+64)

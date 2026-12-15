@@ -21,7 +21,8 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const cast=study.id==='smoker'&&add(gui,'supportingPortraits','Side portraits')
   gui.add(ui,'playing').name('Play')
   const cards=settings.cardOrbit!=null
-  if(cards)add(gui,'cardOrbit','Card orbit')
+  if(cards)add(gui,'cardOrbit','Slow physics')
+  const rotationOnly=settings.rotationOnly!=null&&add(gui,'rotationOnly','Rotation only')
   const rhythms={'On twos':'twos','On threes':'threes','On fours':'fours','Stutter · 2 2 5 3':'stutter'}
   const poses=cards&&add(gui,'animationRhythm','Poses',rhythms)
   const orbitRhythm=cards&&add(gui,'cardRhythm','Orbit & redraw',rhythms)
@@ -47,6 +48,18 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     range(room,'sourceSize','Soft shadows',.05,1.8)
     range(room,'bounce','Color bounce',0,2.3)
     room.add(ui,'resetBodies').name('Reset objects')
+  }
+
+  if(scene.interaction)gui.add(ui,'resetBodies').name('Refill & clean (B)')
+  if(scene.optics){
+    const glass=gui.addFolder('Glass & light')
+    range(glass,'ior','Glass IOR',1,1.8)
+    range(glass,'reflection','Reflection')
+    range(glass,'caustics','Caustics')
+    glass.add(settings.environment,'angle',-180,180,1).name('Azimuth').onChange(change)
+    glass.add(settings.environment,'elevation',25,85,1).name('Elevation').onChange(change)
+    glass.add(settings.environment,'spec',0,2,.01).name('White glints').onChange(change)
+    glass.addColor(settings.environment,'tint').name('Shadow').onChange(change)
   }
 
   const camera=folder('Camera')
@@ -106,7 +119,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   add(water,'palette','Palette',choices(['Original','Indigo','Plum','Graphite']))
   range(water,'coverage','Pigment load',0,1)
   range(water,'wet','Granulation',0,2.3)
-  if(study.environment&&!notes)range(water,'backwash','Background wash')
+  if(study.environment&&!notes&&!scene.optics)range(water,'backwash','Background wash')
   if(settings.salt!=null)range(water,'salt','Fine pigment',0,2.15)
   range(water,'underwash','Underpainting',0,2.5)
   range(water,'registration','Ink offset',0,3)
@@ -121,7 +134,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   range(pen,'inkTint','Pigment tint',0,1)
   range(pen,'breaks','Pen lifts',0,1)
   range(pen,'scrawl','Scribble',0,2.5)
-  range(pen,'warp','Mesh irregularity',0,1.75)
+  if(!scene.optics)range(pen,'warp','Mesh irregularity',0,1.75)
   range(pen,'rough','Roughness')
   range(pen,'density','Ink density',0,1.65)
   pen.addColor(settings,'pen').name('Ink color').onChange(change)
@@ -181,8 +194,8 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     panel.addColor(data,'tint').name('Shadow').onChange(change)
     panel.addColor(data,'glint').name('Glint').onChange(change)
   }
-  if(study.figure)light('figure',notes?'Object lighting':'Character lighting')
-  if(study.environment)light('environment',notes?'Room lighting':'Environment lighting')
+  if(study.figure)light('figure',notes||study.id==='audio'||study.environment?'Object lighting':'Character lighting')
+  if(study.environment&&!scene.optics)light('environment',notes?'Room lighting':'Environment lighting')
   gui.add(ui,'resetStudy').name('Reset scene')
 
   const controllers=gui.controllersRecursive()
@@ -190,6 +203,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     if(cast)cast.show(!views.solo)
     rhythm.show(settings.cardOrbit||settings.cameraRedraw)
     rhythm.name(settings.cardOrbit?'Orbit & redraw':'Camera redraw')
+    if(rotationOnly)rotationOnly.enable(settings.cardOrbit)
     if(cards){
       poses.show(settings.cardOrbit)
       lock.show(settings.cardOrbit)

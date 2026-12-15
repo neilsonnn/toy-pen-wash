@@ -1,6 +1,6 @@
 # toy-pen-wash
 
-Explore live Three.js studies in pen and watercolor. Start with the Cornell box, then switch to Blue Boss or Smoker. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
+Explore live Three.js studies in pen and watercolor. Move from a Cornell box and two portraits to tabletop studies, a room at night and four city views. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
 
 [![Cornell box in motion](docs/cornell-box.webp)](https://raw.githubusercontent.com/neilsonnn/toy-pen-wash/main/docs/cornell-box.mp4)
 
@@ -17,15 +17,15 @@ npm ci
 npm run dev
 ```
 
-Open [toy-pen-wash](http://127.0.0.1:5327/). Choose Cornell, Blue Boss or Smoker in the top-left picker.
+Open [toy-pen-wash](http://127.0.0.1:5327/) and choose a study in the top-left picker.
 
 Run `npm test` to check the engine or `npm run build` to generate the static gallery in `dist/`. Serve it over HTTPS or localhost for WebGPU. Use `npm run preview` to check the build locally.
 
 ## Compare a drawing
 
-Select a handwritten scene name in the upper left. The red ring marks the current scene. The sliders button in the upper right opens **Settings**. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.
+Select a handwritten scene name in the upper left. The red ring marks the current scene. The sliders in the upper right open **Settings**. The fountain pen nib immediately to their left toggles **Slow physics**. It turns red when enabled. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.
 
-- On either portrait, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. The reference stays fixed. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
+- In any study with a reference painting, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. The reference stays fixed. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
 - With the divider focused, use the left and right arrows for 1% steps or hold **Shift** for 10%. **Home** hides the original and **End** reveals it in full.
 - Open **Settings** and turn on **Topology** to see the triangles of the posed surfaces through the same lens. Turn it off to return to your previous paint and ink settings.
 - In the upper-right panel, **View** selects a camera or an isolated model where available. Select a model to enable **Camera → Portrait**.
@@ -38,10 +38,35 @@ Select a handwritten scene name in the upper left. The red ring marks the curren
 | **1** | [Cornell box](http://127.0.0.1:5327/#cornell) | Move the solids under one ceiling light and compare the dark default with the [light room](http://127.0.0.1:5327/?light=light#cornell). |
 | **2** | [Blue boss](http://127.0.0.1:5327/#blue-boss) | Inspect the brow and the two-tone jacket on the portrait bust. |
 | **3** | [Smoker](http://127.0.0.1:5327/#smoker) | Inspect the central figure, left profile and closed-eye portrait individually. |
+| **4** | [Coffee](http://127.0.0.1:5327/#coffee) | Tip the cup, then spill water on the coffee stain to dilute it. |
+| **5** | [Audio](http://127.0.0.1:5327/#audio) | Watch the tape travel and the four VU needles respond. |
+| **6** | [Night room](http://127.0.0.1:5327/#nightroom) | Watch the television light shift on the furniture and the skyline twinkle beyond the curtains. |
+| **7** | [Hillside](http://127.0.0.1:5327/#hillside) | Follow the wires up past the vending machine to the wind in the trees. |
+| **8** | [Orb](http://127.0.0.1:5327/#orb) | Orbit over the rooftops as the eye scans the city. |
+| **9** | [Neon](http://127.0.0.1:5327/#neon) | Look up through the fisheye lens at the night sky between the signs. |
+| **Shift + 0** | [Crossing](http://127.0.0.1:5327/#crossing) | Look past the traffic signals and through the green gateway to the shops. |
+
+### Audio
+
+The two reels drive the same length of tape at different angular speeds. The deck and amplifier needles share the gallery’s **Slow physics** pose rhythm. Switch it off for continuous motion. Press **P** to pause, then use **,** and **.** to step through the drawings.
+
+### Coffee
+
+Drag the cup, tumbler, press or water carafe to pick it up. Scroll while holding to change its depth. The press stays sealed as the coffee sloshes inside. Crema follows the rim of the coffee, and thin drops let more light through. Only the tablecloth absorbs spills. A second spill of water can lighten the coffee stain. Press **B** to return the vessels, refill them and clear the cloth. The reset arrow also restores the camera.
+
+### Room and street drawings
+
+Press **R** to compare a landmark, then **L** to inspect its linework. Drag across the roofs or window frames to see how the drawing separates in depth. Under **Settings → Camera**, try **Straight lens** and **Study lens** from the same position. Press **0** to return to the starting viewpoint.
+
+The scenes use world dimensions for buildings, furniture and props. The [lens](src/lens.js) bends the view after projection, so a change of viewpoint reveals the sides of the same objects. The [drawing kit](src/drawing-kit.js) sweeps ink along paths and groups fixed geometry by pigment. Repeated details such as leaves, windows and roof equipment are generated from patterns. Moving parts retain their own transforms and follow the **Poses** setting. In **Slow physics**, **Orbit & redraw** samples one camera for the whole scene, so foreground and distant objects share a viewpoint throughout each hold.
+
+Use `paint('#faf8f3', {wash:'#91adcf'})` to carry a single watercolor wash across several surfaces. Matching washes share one broad stroke across the sheet, with fine granulation anchored in world space. The shade can run across a building and its trim without restarting at the corners. Use `washStrength` between 0 and 1 to let local shading through. Full strength preserves ink, cast shadows and intentional glazes.
+
+In Night room, the [television](src/nightroom-light.js) casts light onto the furniture. The renderer calculates visibility from the screen once for the fixed set and varies the intensity during playback. The curtains move independently of that light map.
 
 ### Recording
 
-[Play the 24-second reel](http://127.0.0.1:5327/?reel=1#cornell) or choose **Settings → Recording → Play reel**. In the dark Cornell box a hand picks up the sphere, releases it, then lifts and drops the shorter block. The cursor follows the point of contact as each object rotates. Rapier simulates both throws at 120 Hz. Blue Boss and Smoker each wipe from the original painting into the live scene. The last six frames return to Cornell’s opening pose. The recording frame hides studio controls and Cornell callouts and fits the original aspect.
+[Play the 80-second reel](http://127.0.0.1:5327/?reel=1#cornell) or choose **Settings → Recording → Play reel**. In the dark Cornell box a hand picks up the sphere, releases it, then lifts and drops the shorter block. The cursor follows the point of contact as each object rotates. Rapier simulates both throws at 120 Hz. The remaining nine shots wipe from the original painting into the live scene. The last six frames return to Cornell’s opening pose. The recording frame hides studio controls and Cornell callouts and fits the original aspect.
 
 - **Reference**, **Watercolor** and **Clay AO** show the percentage of the frame occupied by each layer. Dragging a slider takes over from the automatic wipe. Cornell uses **Linework** for the first layer. **Clay AO** is available for manual inspection only.
 - **Loop** plays just the current study. **Seconds** sets the duration of that loop. Cornell stays interactive in this mode. The other studies cycle between reference and watercolor.
@@ -54,7 +79,7 @@ Select a handwritten scene name in the upper left. The red ring marks the curren
 
 ### Cornell box
 
-Hover over a block or the sphere until the pointer appears. Drag to grab it at that point, scroll while holding to change its depth and release to throw. Drag empty space to orbit. [Rapier](src/box-physics.js) loads on the first visit and simulates at 120 fixed steps per second. The two blocks and sphere show a new pose every three frames while the simulation continues between poses. Orbit on empty paper to see their angles catch up every four frames. The walls follow the camera continuously. A transparent front pane keeps the objects in the room.
+Hover over a block or the sphere until the pointer appears. Drag to grab it at that point, scroll while holding to change its depth and release to throw. Drag empty space to orbit. [Rapier](src/box-physics.js) loads on the first visit and simulates at 120 fixed steps per second. The two blocks and sphere show a new rotation every two frames while the simulation continues between poses. Orbit on empty paper to see their angles catch up every four frames. The walls follow the camera continuously. A transparent front pane keeps the objects in the room.
 
 In the [Cornell box](http://127.0.0.1:5327/#cornell), only the tall block starts as ink on paper. Its unpainted surface follows it when you drag it. Turn off **Unpainted areas → Authored reserves** to paint the block. **Cornell box → Unpaint** lifts pigment across the room and **Left cut** removes both ink and paint from the left side. Press **R** to show the labels, which start hidden.
 
@@ -64,7 +89,7 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 
 | Input | Action |
 | --- | --- |
-| **1–3** or **← / →** | Select a scene or move through the list. |
+| **1–9**, **Shift + 0** or **← / →** | Select a scene or move through the list. |
 | Drag, right-drag, scroll | Orbit, pan, zoom. |
 | **[** / **]** | Orbit in 15° increments, within the scene limits. |
 | **0** or double-click | Reset the camera. |
@@ -74,7 +99,7 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 | **G** | Toggle the unpainted vignette. |
 | **P** | Pause or resume playback. |
 | **,** / **.** | Pause and step backward / forward on the 24 fps timeline. Physics only steps forward. |
-| **D** / **B** | Switch Cornell lighting / restore the three solids. |
+| **D** / **B** | Switch Cornell lighting / reset the solids in Cornell or the vessels and spills in Coffee. |
 | **S** | Open or close Settings. |
 | **F** or **H** | Hide or show the drawing controls. |
 | **Esc** | Release a grabbed solid, leave paint lifting, dismiss comparison, restore hidden controls or close Settings. |
@@ -83,11 +108,13 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 
 **Refresh on 24s** is on across the studio. At 24 fps the entire drawing gets fresh ink and pigment once per second, including the background and stationary props. **Redraw on camera** adds an exposure when the view changes. This is on by default for character studies and Cornell box. Turn off **Refresh on 24s** to redraw only on a camera change. A blink or hand gesture then carries the existing paint through the pose.
 
-**Poses** sets animation timing independently of **Orbit & redraw**. The defaults advance the pose every three frames and sample the camera every four. When the sampled transform changes, the whole scene gets fresh ink and watercolor. **Card orbit** holds the viewing angle of marked objects between these samples. The pivot follows the camera in position and scale. **Animation → Lock position** pins the entire projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#smoker) and [free orbit](http://127.0.0.1:5327/?cards=0#smoker). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Blue Boss](http://127.0.0.1:5327/?cards=stutter#blue-boss).
+**Slow physics** starts in **Rotation only** mode across all scenes. Position and liquid update continuously while rotation follows **Poses**, every two frames by default. Turn off **Rotation only** to hold position and liquid on that same beat. **Orbit & redraw** samples the camera every four frames by default in either mode.
+
+When the sampled transform changes, the whole scene gets fresh ink and watercolor. **Slow physics** holds the viewing angle of marked objects between these samples. The pivot follows the camera in position and scale. **Animation → Lock position** pins the entire projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#smoker) and [free orbit](http://127.0.0.1:5327/?cards=0#smoker). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Blue Boss](http://127.0.0.1:5327/?cards=stutter#blue-boss).
 
 **Redraw offset ×** changes the shape of the pen strokes. The renderer measures distance along each stroke and adjusts two control points, keeping the ends pinned. Short marks have less freedom to move. Automatic contours bend across the local surface edge and settle at corners. The locations of the pen lifts change with the drawing.
 
-With **Card orbit** off, **Animation** offers separate smoke and eye rates on supported characters. To control ink and wash timing independently, turn off both redraw switches as well. With both switches off and **Card orbit** on, ink and wash follow **Poses**.
+With **Slow physics** off, **Animation** offers separate smoke and eye rates on supported characters. To control ink and wash timing independently, turn off both redraw switches as well. With both switches off and **Slow physics** on, ink and wash follow **Poses**.
 
 | Mapping | Behavior |
 | --- | --- |

@@ -9,8 +9,7 @@ fn meshWash(input: Vertex, offset: vec2f, frequency: f32) -> vec4f {
   let axis = abs(washDirection(input.axis));
   let weights = axis * axis * axis * axis;
   let w = weights / max(dot(weights, vec3f(1.0)), 0.0001);
-  let pavement = frame.lighting.x<0. && draw.dark.w==4.;
-  let p = select(input.rest,input.world,pavement) * (frame.mode.w * frequency);
+  let p = input.rest * (frame.mode.w * frequency);
   return textureSampleLevel(pigmentMap, washSampler, p.yz + offset, 0.0) * w.x
        + textureSampleLevel(pigmentMap, washSampler, p.zx + offset, 0.0) * w.y
        + textureSampleLevel(pigmentMap, washSampler, p.xy + offset, 0.0) * w.z;
@@ -108,6 +107,24 @@ fn backwash(input:Vertex, offset:vec2f, marks:vec4f, base:vec3f) -> vec3f {
   return tide*dye+vec3f(.029,.009,-.022)*pools.g;
 }
 
+// On a broad expanse of dark fabric, an earlier wash has already dried
+// into the weave. Hold its tide line in bind space. Only fresh granulation
+// moves with the exposure, leaving the large indigo blooms intact.
+fn clothBloom(input:Vertex,marks:vec4f)->vec3f {
+  let p=input.rest*frame.mode.w;
+  let down=(input.center.y-input.rest.y)*frame.mode.w;
+  let uv=vec2f(p.x+.29*p.z,p.y)*vec2f(1.55,.92);
+  let paper=textureSampleLevel(washMap,washSampler,uv*1.9,0.).rg-.5;
+  let veins=textureSampleLevel(washMap,washSampler,uv*3.6+paper*.067,0.).rg-.5;
+  let dye=textureSampleLevel(washMap,washSampler,uv+.08*paper+.035*veins,0.).rg-.5;
+  // Water settles low in the brush stroke and pushes fresh granules
+  // back into the preceding coat as it dries.
+  let level=dye.x+.45*paper.x+.26*veins.x+.15*dye.y+1.47*down;
+  let tide=smoothstep(.007,.184,level);
+  let wet=tide*(.77+veins.x*.85+marks.g*.56)-.115;
+  return vec3f(.346,.388,.496)*wet;
+}
+
 struct Deposit {
   @location(0) pigment: vec4f,
   @location(1) flow: vec4f,
@@ -144,6 +161,24 @@ fn edgeFlow(input:Vertex,field:vec2f) -> vec2f {
   return vec2f(.5+shift,speed);
 }
 
+// Lay a single wet stroke across neighbouring forms. Its broad front
+// lives on the sheet. A smaller granulation follows the world, so that
+// the wash continues across joints without assigning each part a stamp.
+// Neither the field nor the pigment depends on the visible face normal.
+fn sharedWash(input:Vertex) -> vec4f {
+  let uv=(input.pos.xy-.5*frame.screen.xy)*frame.optics.x/frame.screen.y;
+  let p=vec2f(uv.x+.17*uv.y,uv.y-.17*uv.x)*frame.brush.yz;
+  let world=input.world*frame.mode.w;
+  let grit=textureSampleLevel(washMap,washSampler,world.xy+.43*world.zx,0.).rg-.5;
+  let wick=textureSampleLevel(washMap,washSampler,p*2.7,0.).rg-.5;
+  let front=textureSampleLevel(washMap,washSampler,p*.84+.088*wick,0.).rg-.5;
+  let load=front.r+.36*front.g+.23*wick.r+.066*grit.x;
+  let edge=1.-smoothstep(0.,.021,abs(load+.084));
+  let tide=.62*load+.11*edge+.16*(smoothstep(-.115,.041,load)-.5);
+  let grain=textureSampleLevel(pigmentMap,washSampler,uv*.8+wick*.035,0.)-.5;
+  return vec4f(grain.rgb+.17*grit.x,clamp(tide,-.65,.65));
+}
+
 @fragment
 fn wash(input: Vertex) -> Deposit {
 
@@ -162,7 +197,11 @@ fn wash(input: Vertex) -> Deposit {
   }
   let region = u32(draw.dark.w);
   let environment = region >= 4u;
-  let light = select(frame.key, frame.fill, environment);
+  var light = select(frame.key, frame.fill, environment);
+  if(frame.lighting.x==-2.){
+    // Normals are in the sampled camera frame, including held poses.
+    light=vec4f((draw.view*vec4f(light.xyz,0.)).xyz,light.w);
+  }
   let shade = select(frame.shade, frame.fillShade, environment);
   let glint = select(frame.glint, frame.fillGlint, environment);
   let V = select(washDirection(input.view), vec3f(0.0, 0.0, 1.0), frame.blank[1].w > 0.5);
@@ -177,13 +216,18 @@ fn wash(input: Vertex) -> Deposit {
   let pickup=select(0.,input.anchor.w*9.47,soft && strategy==2u);
   let seed = draw.info.x + fract(max(-draw.params.z,0.)*.61803399)*43.21 + pickup;
   let off = select(fract(vec2f(0.443, 0.782) * seed), vec2f(0.0), strategy == 0u);
-  let pool = washLayer(input, off, strategy);
-  var scumble = pool;
-  if (strategy != 0u) {
-    let slip = fract(vec2f(0.3911, 0.6853) * seed + vec2f(.37, .61));
-    scumble = washLayer(input, slip, strategy);
+  let washWeight=draw.wash.w;
+  var marks=vec4f(0.);
+  if(washWeight<1.){
+    let pool = washLayer(input, off, strategy);
+    var scumble = pool;
+    if (strategy != 0u) {
+      let slip = fract(vec2f(0.3911, 0.6853) * seed + vec2f(.37, .61));
+      scumble = washLayer(input, slip, strategy);
+    }
+    marks = mix(pool, scumble, vec4f(0.09, 0.24, 0.16, 0.39)) - vec4f(0.5);
   }
-  var marks = mix(pool, scumble, vec4f(0.09, 0.24, 0.16, 0.39)) - vec4f(0.5);
+  if(washWeight>0.){marks=mix(marks,sharedWash(input),washWeight);}
   // The filbert has its own directional projection below. Keep a second
   // crosswise copy of its tracks out of the light and shadow ramps.
   if(soft){marks.b=.57*marks.r;}
@@ -194,7 +238,7 @@ fn wash(input: Vertex) -> Deposit {
   let bands = washTerminator(N, washDirection(input.forward), V, region, tone, light.w, angleKey);
   let shadow = bands.x;
   let secondary = bands.y;
-  let lum = dot(draw.base.xyz, vec3f(0.25, 0.62, 0.13));
+  let lum = dot(mix(draw.base.xyz,draw.wash.xyz,washWeight), vec3f(0.25, 0.62, 0.13));
   let low = mix(draw.dark.xyz, shade.xyz * (0.17 + 0.83 * lum), 0.21);
   var col = mix(draw.base.xyz, low, saturate((shadow * 0.86 + secondary * 0.14) * shade.w));
   col *= 1.0 - min(0.36, max(0.0, shade.w - 1.0) * 0.42) * shadow;
@@ -220,6 +264,13 @@ fn wash(input: Vertex) -> Deposit {
   }
   // A second brush can deposit colour or lift pigment towards paper.
   // This signed mask is in the same skinning chart as both earlier coats.
+  if(region==5u){col=draw.base.rgb;}
+  if(washWeight>0.){
+    let field=marks.a*frame.style.x*(.48+.52*frame.brush.w);
+    let poolTint=mix(vec3f(.108,.092,.074),vec3f(.078,.101,.15),
+                     saturate(.5+draw.wash.b-draw.wash.r));
+    col=mix(col,draw.wash.rgb-field*poolTint,washWeight);
+  }
   if(draw.glaze.w>0.){
     let stain=select(frame.paper.rgb,draw.glaze.rgb,input.undertone>0.);
     let amount=abs(input.undertone)*draw.glaze.w*(1.+.19*tooth);
@@ -231,10 +282,29 @@ fn wash(input: Vertex) -> Deposit {
   let rim = bands.z * smoothstep(0.77, 0.94, 1.0 - max(dot(N, V), 0.0) + tooth * rough);
   let broken = smoothstep(-0.21, 0.12, marks.b + marks.g * 0.7 + marks.a * 0.8);
   var dab = saturate((band * (0.41 + 0.59 * broken) + rim * 0.69) * glint.w * draw.bright.w);
-  col = mix(col, mix(draw.bright.xyz, glint.xyz, 0.26), dab);
+  if(region!=5u){col = mix(col, mix(draw.bright.xyz, glint.xyz, 0.26), dab*(1.-washWeight));}
 
   var contact=1.;
-  if (region == 5u) { col = draw.base.xyz; }
+  var sheen=0.;
+  if (region == 5u) {
+    if(frame.lighting.x==1.){
+      let spark=smoothstep(.976,.994,dot(N,normalize(vec3f(-.48,.58,.67))));
+      let q=clamp(vec2i(input.pos.xy+8.*N.xy),vec2i(0),vec2i(frame.screen.xy)-1);
+      let through=textureLoad(opticalMap,q,0).rgb;
+      if(draw.base.b>.6){
+        col=mix(through,col,.22+.55*(1.-N.z));
+      }else{
+        let path=input.undertone*max(.18,N.z);
+        col=mix(col,vec3f(.672,.308,.11),exp(-.16*path));
+      }
+      col=mix(col,vec3f(1.),spark);
+    }
+  }
+  else if (frame.lighting.x==1.) {
+    let exposed=textureLoad(opticalMap,vec2i(input.pos.xy),0);
+    col=exposed.rgb;
+    sheen=step(.5,exposed.a);
+  }
   else if (frame.lighting.x>=2.) {
     let room=roomLight(input,N,V,marks,region);
     col=room.rgb;
@@ -250,7 +320,7 @@ fn wash(input: Vertex) -> Deposit {
   let variation=select(1.,.32,stamped);
   col += frame.style.x * variation * (vec3f(absorption) + vec3f(-0.046, 0.016, 0.076) * marks.r
                         + vec3f(0.062, -0.013, -0.035) * marks.b);
-  if(region!=5u && frame.brush.w>0.) {
+  if(region!=5u && frame.brush.w>0. && washWeight<1.) {
     var poolDepth=-pigment*1.46;
     var strands=vec2f(0.);
     if(soft) {
@@ -261,7 +331,7 @@ fn wash(input: Vertex) -> Deposit {
       poolDepth=deposit.x*(.76+.74*separation)-.38*marks.g;
       // Cooler particles travel further with the water. Retain some of
       // this hue shift on the darkest ribbons and the neutral cloth.
-      col+=vec3f(-.031,.013,.079)*deposit.y*frame.brush.w*frame.style.x;
+      col+=vec3f(-.031,.013,.079)*deposit.y*frame.brush.w*frame.style.x*(1.-washWeight);
     } else if(stamped) {
       let sweep=brushStroke(input,off,strategy);
       // A faint earlier pass survives underneath the pulled wash.
@@ -272,22 +342,25 @@ fn wash(input: Vertex) -> Deposit {
     let strength=select(select(1.,.43,region==0u || region==1u),1.39,region==3u);
     let body=1.-smoothstep(.76,1.,lum);
     let amount=clamp(poolDepth*strength*body*frame.brush.w*frame.style.x,-.84,.84);
-    col=pigmentLoad(col,frame.paper.rgb,amount);
+    col=pigmentLoad(col,frame.paper.rgb,amount*(1.-washWeight));
     if(stamped && region==3u){
       let grain=select(vec3f(.058,.088,.18)*marks.a,
         vec3f(.38,.432,.48)*marks.a-.092*strands.x+.23*strands.y+.093*marks.g,soft);
-      col+=grain*frame.style.x*frame.optics.w;
+      col+=grain*frame.style.x*frame.optics.w*(1.-washWeight);
     }
   }
-  if(region==4u && frame.flow.w>0. && input.span>.11) {
+  if(region==4u && frame.flow.w>0. && input.span>.11 && washWeight<1.) {
     let load=smoothstep(.11,.62,input.span)*(1.-lum*.5);
     let black=1.-smoothstep(.15,.34,lum);
     let big=smoothstep(.48,1.55,input.span);
     let shadowWash=black*big;
     let quiet=.43;
-    col=mix(col,firstCoat,quiet*shadowWash);
-    let broad=backwash(input,off,marks,draw.base.rgb);
-    col+=frame.style.x*frame.flow.w*load*(1.-quiet*shadowWash*.7)*broad;
+    col=mix(col,firstCoat,quiet*shadowWash*(1.-washWeight));
+    var broad=backwash(input,off,marks,draw.base.rgb);
+    if(frame.lighting.x==-1.){
+      broad=clothBloom(input,marks)+.28*broad;
+    }
+    col+=frame.style.x*frame.flow.w*load*(1.-quiet*shadowWash*.7)*(1.-washWeight)*broad;
   }
   // Fine grains of suspended pigment separate from the broad stain.
   // Only painted skin and cloth take this layer. The paper stays untouched.
@@ -301,6 +374,10 @@ fn wash(input: Vertex) -> Deposit {
     }
     let crystal=.222*salt+.147*marks.a+.16*(smoothstep(.177,.427,salt)-.052);
     col+=frame.optics.w*frame.style.x*crystal*select(1.,1.47,soft && region==2u);
+  }
+  if(frame.lighting.x==1.){
+    // Keep the bare white of specular glints through the pigment pass.
+    col=mix(firstCoat,col,select(.77,.18,environment)*(1.-sheen));
   }
   col = washGrade(saturate(col), u32(frame.mode.y));
 
@@ -395,6 +472,7 @@ fn wash(input: Vertex) -> Deposit {
   return Deposit(vec4f(saturate(col),seam),vec4f(edge,coverage,select(wetEdge,.25,cutLip)));
 }
 
+@group(2) @binding(2) var opticalMap:texture_2d<f32>;
 @group(2) @binding(3) var lightDepth:texture_depth_2d;
 @group(2) @binding(4) var lightFilter:sampler_comparison;
 
@@ -415,6 +493,15 @@ fn castWash(c:vec3f,world:vec3f,marks:vec4f,normal:vec3f,region:u32)->vec3f {
   let b=textureSampleCompareLevel(lightDepth,lightFilter,pos+delta*vec2f(-.68,.66),compareZ);
   let d=textureSampleCompareLevel(lightDepth,lightFilter,pos+delta*vec2f(-.32,-.81),compareZ);
   let depth=1.-smoothstep(.13,.88,(a+b+d)/3.+marks.g*.23);
+  if(frame.lighting.x==-1.){
+    // A transparent blue pass pools over the receiver's own shadow
+    // pigment. The same light mask dyes the brass and ivory differently.
+    let dye=mix(draw.dark.rgb,c*frame.shade.rgb,.26);
+    let inside=smoothstep(.09,.58,depth);
+    let pool=depth*(1.-smoothstep(.48,.95,depth));
+    let wet=mix(c,dye,saturate(weight*inside*(.94+marks.r*.34)));
+    return wet*(1.-.24*pool*weight);
+  }
   let falloff=vec3f(.21,.31,.28);
   return color*(1.-falloff*depth*weight);
 }

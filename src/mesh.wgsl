@@ -100,6 +100,9 @@ fn deform(v: MeshVertex) -> Vertex {
   var result: Vertex;
   // Three's default camera projects clip depth to [-w, w]. WebGPU uses [0, w].
   result.pos=vec4f(clip.xy/frame.optics.x,(clip.z+clip.w)*.5,clip.w);
+  // A change in pitch can dip a held vessel below the live tabletop.
+  // Keep the table behind the cards until the next sampled drawing.
+  if(frame.mode.z>0. && draw.dark.w==4.){result.pos.z=result.pos.w;}
   result.N=(draw.normalView*normal).xyz;
   result.forward=(draw.normalView*front).xyz;
   result.view=-eye.xyz;

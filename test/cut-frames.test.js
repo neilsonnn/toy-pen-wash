@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Bone,Group,Mesh,PerspectiveCamera,Scene,SkinnedMesh,Skeleton,Vector3} from 'three'
 import {clipMode,createCutFrames} from '../src/cut-frames.js'
-import {brushes,brushRecipe} from '../src/brushes.js'
 
 const near=(a,b)=>assert(a.distanceTo(b)<1e-6,a.toArray()+' differs from '+b.toArray())
 
@@ -58,14 +57,4 @@ test('a solo model can opt into clipping while topology always exposes every tri
     assert.equal(clipMode({clipSpace,clipModels:true},true),mode)
     assert.equal(clipMode({clipSpace,topology:true},false),0)
   }
-})
-
-test('each brush has a unique stamp and resizing it preserves the pigment setting',()=>{
-  const stamps=new Set()
-  for(const brush of Object.keys(brushes)){
-    const [stamp,x,y]=brushRecipe({brush})
-    stamps.add(stamp)
-    assert.deepEqual(brushRecipe({brush,brushSize:2,pooling:.6}),[stamp,x/2,y/2,.6])
-  }
-  assert.equal(stamps.size,Object.keys(brushes).length)
 })

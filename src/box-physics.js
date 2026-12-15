@@ -50,7 +50,7 @@ export async function createBoxPhysics(parts){
     held=bodies.get(mesh)??null
     if(!held)return false
     const {body}=held
-    anchor.copy(hit).sub(body.translation()).applyQuaternion(orientation.copy(body.rotation()).invert())
+    anchor.copy(hit).sub(mesh.position).applyQuaternion(orientation.copy(mesh.quaternion).invert())
     target.copy(hit).clamp(low,high)
     // Bound the rotational contribution to point acceleration. A small
     // box or a long lever at a far corner otherwise overdrives the drag.
@@ -78,18 +78,18 @@ export async function createBoxPhysics(parts){
     body.applyImpulseAtPoint(impulse,point,true)
   }
 
-  function step(dt,publish=true){
-    if(disposed||dt<=0||!Number.isFinite(dt))return
+  function step(dt,publish=true,_liquid=publish,translation=publish){
+    if(disposed||dt<0||!Number.isFinite(dt))return
     lag+=Math.min(.1,dt)
     while(lag>=timestep){
       if(held)pull()
       world.step()
       lag-=timestep
     }
-    if(!publish)return
+    if(!publish&&!translation)return
     for(const {mesh,body} of bodies.values()){
-      mesh.position.copy(body.translation())
-      mesh.quaternion.copy(body.rotation()).normalize()
+      if(translation)mesh.position.copy(body.translation())
+      if(publish)mesh.quaternion.copy(body.rotation()).normalize()
     }
   }
 

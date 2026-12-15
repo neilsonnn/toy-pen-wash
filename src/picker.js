@@ -5,13 +5,15 @@ export function makePicker(gui,ui){
   const choices=tools.querySelectorAll('[data-scene]')
   const slider=tools.querySelector('#reveal')
   const turnaround=tools.querySelector('#turnaround')
+  const slowPhysics=tools.querySelector('#slow-physics')
   const settings=tools.querySelector('#settings')
   gui.domElement.id='studio'
   for(const button of choices){
     button.onclick=()=>{ui.scene=button.dataset.scene}
   }
   turnaround.onclick=ui.toggleTurnaround
-  tools.querySelector('#reset-view').onclick=ui.resetCamera
+  slowPhysics.onclick=ui.toggleSlowPhysics
+  const reset=tools.querySelector('#reset-view')
   slider.oninput=()=>{ui.split=slider.valueAsNumber}
   function panel(open){
     gui.show(open)
@@ -41,12 +43,24 @@ export function makePicker(gui,ui){
     get hidden(){return tools.hidden},
     get expanded(){return settings.getAttribute('aria-expanded')==='true'},
     refresh(study,style){
+      const interaction=study.live.interaction
+      const label=interaction?'Reset view and vessels, refill and clear spills':'Reset view'
+      reset.onclick=()=>{
+        if(interaction)ui.resetBodies()
+        ui.resetCamera()
+      }
+      reset.title=label+(interaction?' · B to refill and clean without moving the camera':' (0)')
+      reset.setAttribute('aria-label',label)
+      slowPhysics.setAttribute('aria-pressed',String(style.cardOrbit))
+      slowPhysics.title=style.cardOrbit?'Slow physics · On':'Slow physics · Off'
       settings.title='Settings (S)'
       for(const button of choices)button.setAttribute('aria-pressed',String(button.dataset.scene===study.id))
       picker.classList.toggle('linework',!study.ref)
       const bg=study.live.scene.background
-      const dark=style.dark??(bg?.isColor&&Math.max(bg.r,bg.g,bg.b)<.18)
-      tools.classList.toggle('dark',!!dark&&!style.topology&&!style.lineOnly)
+      // Full-bleed skies and canopies can cross the picker as we orbit.
+      // Reverse the ink over them just as we do in a dark room.
+      const adaptive=study.darkSky||style.dark||(bg?.isColor&&Math.max(bg.r,bg.g,bg.b)<.18)
+      tools.classList.toggle('dark',!!adaptive&&!style.topology&&!style.lineOnly)
       slider.setAttribute('aria-label',study.ref?'Reference':'Linework')
       turnaround.hidden=!ui.canTurn
       turnaround.setAttribute('aria-pressed',String(ui.turning))

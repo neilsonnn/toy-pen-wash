@@ -65,7 +65,14 @@ fn redraw(p:vec2f,cel:f32,rough:f32,variation:f32,breaks:f32,scrawl:f32) -> Impr
   let tooth=hash(floor(p*1.83))-.5;
   let pressure=noise(p*.067+vec2f(8.7,63.2))-.5;
   let skip=penContact(p+shift*683.,breaks);
-  let offset=roll*(.44*rough+.68*scrawl)+rough*(.06*tooth+.21*chatter);
+  // At high scribble settings, let entire runs of line wander before
+  // adding the smaller slips of the nib. Keep the wash in place.
+  var offset=roll*(.44*rough+.68*scrawl)+rough*(.06*tooth+.21*chatter);
+  let drift=max(0.,scrawl-1.);
+  if(drift>0.){
+    let bow=vec2f(noise(p*.024+vec2f(6.3,52.)),noise(p.yx*.027+vec2f(43.7,17.)))-.5;
+    offset+=drift*(6.8*bow+1.8*roll);
+  }
   let load=1.02+.47*variation*pressure+rough*(.34*roll.x+.13*tooth+.13*chatter.y);
   let echo=scrawl*scrawl*.24*smoothstep(.02,.44,pressure+.5*roll.y);
   return Impression(offset,vec2f(1.46,1.7)+roll*4.7+chatter,skip*load,min(.52,echo));

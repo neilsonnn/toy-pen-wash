@@ -1,6 +1,10 @@
 import { frameAt, timelineFps, washExposure, washTiming } from './wash-cycle.js'
 
 export const defaultCharacterTiming={headFrames:2,handFrames:3,eyeFrames:2}
+export const defaultPlayback={
+  ...defaultCharacterTiming,cardOrbit:true,rotationOnly:true,cardLock:false,animationRhythm:'twos',
+  cardRhythm:'fours',cameraRedraw:true,refresh24:true,redrawOffset:4
+}
 
 // Each entry is the duration of one drawing. Repeating a pattern advances
 // the pose by its actual duration, so changing rhythm never changes speed.
@@ -54,7 +58,10 @@ export function createPlayback(){
         shifted=angle!==null&&(shifted||moved)
       }
       lastAngle=angle
-      const update=redraw||time!==lastTime
+      // A new camera drawing can fall between poses. Do not publish
+      // a new simulated transform just because the view changed.
+      const poseChanged=force||time!==lastTime
+      const update=redraw||poseChanged
       lastTime=time
       // The set follows every move. Its ink and pigment use the very
       // same exposure as the actors, regardless of which meshes rotate.
@@ -69,9 +76,22 @@ export function createPlayback(){
         ink=washExposure(seconds,settings.inkRedraw,ink)%4096
         wash=washTiming(seconds,settings.redraw,settings.repaintMotion,wash,settings.motionFrames)
       }
-      return {time,update,redraw,present,ink,wash,view:cardOrbit?heldView:camera}
+      return {time,poseChanged,update,redraw,present,ink,wash,view:cardOrbit?heldView:camera}
     }
   }
+}
+
+// Advance every physics world at full rate. Publish rotations on the
+// pose beat. Rotation-only mode publishes position and liquid between beats.
+export function advancePhysics(rig,dt,drawing,settings,inspect=false){
+  if(!rig?.physics)return false
+  const rotation=drawing.poseChanged||inspect
+  const rotationOnly=settings.cardOrbit&&settings.rotationOnly
+  const continuous=rotation||rotationOnly
+  const active=rig.active!==false
+  if(active||rotation)rig.physics.step(active?dt:0,rotation,continuous,continuous)
+  if(continuous)rig.drawFluids?.()
+  return inspect||active&&(rotationOnly||!!(rig.drawFluids&&continuous))
 }
 
 // Absolute exposure boundaries give the same drawing on a seek or a dropped

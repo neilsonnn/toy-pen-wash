@@ -23,6 +23,11 @@ export function paint(hex, options={}) {
   m.name=region+' / '+hex
   m.userData.region=region
   m.userData.glaze=!!options.glaze
+  // One brush can cover an entire group of separately modeled objects.
+  // Full strength leaves only the shared pigment, cast shadows and ink.
+  if(options.wash!=null){
+    m.userData.wash=[...color(options.wash),T.MathUtils.clamp(options.washStrength??1,0,1)]
+  }
   if(options.water)m.userData.water=true
   m.userData.pigment=[...base,overlap,...dark,Math.max(0,regions.indexOf(region)),...bright,spec,seed,Number(unink),0,0,...reserve]
   materials.set(key,m)
@@ -48,9 +53,13 @@ function light(out,offset,source){
 
 export function setPaint(out,settings,study) {
   brush.viewAware.value=Number(settings.viewAware)
+  const stock=color(study.paper)
+  // A night wash can reach the edge of the sheet. Lifting the paint
+  // for the pen study should expose the light paper underneath it too.
+  if(settings.lineOnly&&Math.max(stock.r,stock.g,stock.b)<.5)stock.setRGB(.98,.975,.96)
   out.set([settings.strategy,settings.palette,0,study.scale,
     settings.wet,settings.rough,settings.coverage,brush.viewAware.value,
-    ...color(study.paper),Number(settings.lineOnly)],36)
+    ...stock,Number(settings.lineOnly)],36)
   light(out,48,settings.figure)
   light(out,60,settings.environment)
   out.set(regions.map(k=>Number(settings.blank.includes(k))),72)

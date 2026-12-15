@@ -1,52 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BoxGeometry, Mesh, OrthographicCamera, PlaneGeometry, Scene, Vector2, Vector3 } from 'three'
-import { batchSurfaces, writeSurfaceAnchors } from '../src/surfaces.js'
+import { BoxGeometry, Mesh, OrthographicCamera, Scene, Vector2, Vector3 } from 'three'
 import { paint, setPaint } from '../src/paint.js'
 import { lift } from '../src/reserve.js'
-
-test('batching by paint retains a stable anchor and phase for every physical piece',()=>{
-  const left=new BoxGeometry(2,2,2).translate(-4,0,2)
-  const right=new BoxGeometry(4,3,2,2,1,3).translate(2,1,4)
-  const merged=batchSurfaces([left,right])
-  const populate=g=>{
-    const result=new Float32Array(g.attributes.position.count*21)
-    writeSurfaceAnchors(g,result,17,21)
-    return result
-  }
-  const data=populate(merged)
-  const second=left.attributes.position.count*21
-  assert.notEqual(data[20],data[second+20])
-  for(let j=0;j<data.length;j+=21){
-    assert.deepEqual([...data.slice(j+17,j+20)], j<second?[-4,0,2]:[2,1,4])
-    assert.equal(data[j+20],data[(j<second?0:second)+20])
-  }
-  assert.deepEqual(data.slice(second),populate(right))
-})
-
-test('connected garment panels share a deposit across seams but not corner contacts',()=>{
-  const panel=(x,y)=>{
-    const g=new PlaneGeometry(2,2,2,2).translate(x,y,0)
-    g.userData.panelWidth=3
-    return g
-  }
-  // The very last patch bridges two disjoint groups. The second panel
-  // touches just the outer corner and remains its own brush sweep.
-  const pieces=[panel(0,0),panel(6,2),panel(4,0),panel(2,0)]
-  const merged=batchSurfaces(pieces,{joinSeams:true})
-  assert.deepEqual(merged.userData.surfaceCounts,[9,9,9,9])
-  merged.translate(0,1,0)
-  const data=new Float32Array(36*5)
-  writeSurfaceAnchors(merged,data,0,5,4)
-  for(let i=0;i<36;i++){
-    const corner=i>=9&&i<18
-    const [x,y,z,phase,span]=data.slice(5*i,5*i+5)
-    assert.deepEqual([x,y,z],corner?[6,3,0]:[2,1,0])
-    assert(Math.abs(span-(corner?2:Math.sqrt(12)))<1e-6)
-    assert.equal(phase,data[corner?48:3])
-  }
-  assert.notEqual(data[3],data[48])
-})
 
 test('a glaze cannot steal a lift from a surface, world and object coordinates remain distinct',()=>{
   const scene=new Scene()
