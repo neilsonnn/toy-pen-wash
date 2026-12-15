@@ -7,8 +7,8 @@ Explore live Three.js studies in pen and watercolor. Start with the Cornell box,
 Use Node.js 22.12+ and a browser with WebGPU and hardware acceleration enabled. Clone the repository and start the studio.
 
 ```sh
-git clone https://github.com/neilsonnn/pen-wash.git
-cd pen-wash
+git clone https://github.com/neilsonnn/toy-pen-wash.git
+cd toy-pen-wash
 npm ci
 npm run dev
 ```
