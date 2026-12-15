@@ -8,7 +8,7 @@ export function grabControls(art,{lab,camera},settings,orbit,canGrab){
   const capture={capture:true,signal:controller.signal}
   const ray=new Raycaster(), plane=new Plane()
   const pointer=new Vector2(), normal=new Vector3(), target=new Vector3()
-  let id=null, cursorDepth=0, hover=null
+  let id=null, cursorDepth=0, hover=null, pending=null
   const meshes=lab.parts.map(p=>p.mesh)
   const pickables=[...meshes,...lab.walls,lab.panel]
 
@@ -19,21 +19,25 @@ export function grabControls(art,{lab,camera},settings,orbit,canGrab){
     ray.setFromCamera(sensorPoint(pointer,settings,rect.width/rect.height),camera)
   }
   function hit(e){
-    if(!lab.physics||!canGrab())return
+    if(!canGrab())return
     aim(e)
     const first=ray.intersectObjects(pickables,false)[0]
     if(first&&meshes.includes(first.object))return first
   }
   function follow(){
     plane.setFromNormalAndCoplanarPoint(normal,target.copy(camera.position).addScaledVector(normal,cursorDepth))
-    if(ray.ray.intersectPlane(plane,target))lab.physics.move(target)
+    if(ray.ray.intersectPlane(plane,target))lab.physics?.move(target)
   }
   function down(e){
     if(!canGrab())return
     if(id!==null){e.stopImmediatePropagation();return}
     if(!e.isPrimary||e.button!==0||e.ctrlKey||e.shiftKey)return
     const point=hit(e)
-    if(!point||!lab.physics.grab(point.object,point.point))return
+    if(!point)return
+    // Preserve the initial hit if the physics module is still downloading.
+    // A released pointer must never start a grab later.
+    if(!lab.physics)pending=point
+    else if(!lab.physics.grab(point.object,point.point))return
     e.preventDefault()
     e.stopImmediatePropagation()
     orbit.enabled=false
@@ -67,7 +71,8 @@ export function grabControls(art,{lab,camera},settings,orbit,canGrab){
     if(id===null||(e?.pointerId!=null&&e.pointerId!==id))return
     const pointerId=id
     id=null
-    lab.physics.release()
+    pending=null
+    lab.physics?.release()
     if(art.hasPointerCapture(pointerId))art.releasePointerCapture(pointerId)
     orbit.enabled=canGrab()
     art.classList.remove('holding','canGrab')
@@ -75,6 +80,12 @@ export function grabControls(art,{lab,camera},settings,orbit,canGrab){
     draw()
   }
   function draw(){
+    if(pending&&lab.physics){
+      const point=pending
+      pending=null
+      if(!lab.physics.grab(point.object,point.point))return end()
+      follow()
+    }
     if(id===null)art.classList.toggle('canGrab',!!(hover&&hit(hover)))
   }
   art.addEventListener('pointerdown',down,capture)

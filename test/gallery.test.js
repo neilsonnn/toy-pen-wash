@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,readdirSync} from 'node:fs'
-import {studies,initial} from '../src/studies.js'
+import {studies,initial,loadStudy} from '../src/studies.js'
 
 test('picker, scene catalog and reference images match the gallery',()=>{
   const ids=['cornell','blue-boss','smoker']
@@ -13,8 +13,8 @@ test('picker, scene catalog and reference images match the gallery',()=>{
   assert.deepEqual(readdirSync(new URL('../reference/',import.meta.url)).filter(f=>!f.startsWith('.')).sort(),files)
 })
 
-test('Smoker starts with both side portraits and can isolate the central figure',()=>{
-  const study=studies.find(s=>s.id==='smoker')
+test('Smoker starts with both side portraits and can isolate the central figure',async()=>{
+  const study=await loadStudy(studies.find(s=>s.id==='smoker'))
   assert.equal(study.title,'Smoker')
   const settings=initial(study)
   const {scene,update}=study.create()
@@ -23,4 +23,13 @@ test('Smoker starts with both side portraits and can isolate the central figure'
   settings.supportingPortraits=false
   update(0,0,settings)
   assert.deepEqual(scene.children.map(c=>c.visible),[true,false,false])
+})
+
+test('Cornell can start without either portrait module',async()=>{
+  const {studies:catalog}=await import('../src/studies.js?cold')
+  assert.equal(typeof catalog[0].create,'function')
+  for(const portrait of catalog.slice(1))assert.equal(portrait.create,undefined)
+  await loadStudy(catalog[1])
+  assert.equal(typeof catalog[1].create,'function')
+  assert.equal(catalog[2].create,undefined)
 })

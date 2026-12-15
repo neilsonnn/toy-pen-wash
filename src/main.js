@@ -1,6 +1,6 @@
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Vector2 } from 'three'
-import { studies,initial } from './studies.js'
+import { studies,initial,loadStudy } from './studies.js'
 import { makeRenderer } from './renderer.js'
 import { timelineFps } from './wash-cycle.js'
 import { createPlayback, rhythms } from './character-time.js'
@@ -23,7 +23,7 @@ const aspectOf=study=>study.aspect??1456/816
 let referenceAspect,recording,reel=false
 const art=$('#art'), compare=$('#comparison'), original=$('#original')
 let renderer,current,settings,scene,orbit,refresh,views,gui,picker
-let turnaround
+let turnaround,selection=0
 let dirty=true,playing=true,lifting=false,portrait=false,failed=false
 let cameraMoved=false,seeking=false,viewTime=0
 let grab,reelGrab,notes,step=0,time=0,previous=0,split=50
@@ -70,7 +70,7 @@ const ui={
     recording.tick(0)
     refresh()
   },
-  reel(){startReel()},
+  reel(){startReel().catch(fail)},
   exitRecording(){
     if(reel)picker.show(true)
     reel=false
@@ -161,6 +161,7 @@ function resize(){
 function prepareStudy(study){
   if(study.live)return
   study.live=study.create()
+  study.live.ready?.then(()=>{if(current===study)dirty=true},fail)
   const {scene,camera,target}=study.live
   const range=camera.isOrthographicCamera?1:camera.position.distanceTo(target)
   study.homeDistance=range
@@ -257,8 +258,6 @@ function switchStudy(study,fromReel=false) {
     orbit.rotateSpeed=.23
     grab=grabControls(art,scene,settings,orbit,()=>!reel&&!lifting)
     notes=makeBoxNotes(art,scene,settings,change)
-    const start=scene
-    scene.ready.then(()=>{if(scene===start)dirty=true},fail)
   }
   orbit.update()
   orbit.saveState()
@@ -408,8 +407,8 @@ window.addEventListener('keydown',e=>{
       else if(notes){settings.notes=!settings.notes;change()}
       else setCompare(compare.hidden)
     },
-    arrowleft:()=>switchStudy(studies[i<=0?studies.length-1:i-1]),
-    arrowright:()=>switchStudy(studies[(i+1)%studies.length]),
+    arrowleft:()=>ui.scene=studies[i<=0?studies.length-1:i-1].id,
+    arrowright:()=>ui.scene=studies[(i+1)%studies.length].id,
     b:()=>{if(notes)resetBodies()},d:()=>{if(notes){settings.dark=!settings.dark;change()}},
     g:()=>{settings.vignette=settings.vignette?0:.28;change()},
     v:()=>frameView((views.active+1)%(views.list.length+1)),
@@ -419,7 +418,8 @@ window.addEventListener('keydown',e=>{
     ']':()=>{stopTurnaround();orbit.rotateLeft(-Math.PI/12)},
   }
   if(controls[key]){e.preventDefault();controls[key]()}
-  if(/^[1-9]$/.test(key))switchStudy(studies[Number(key)-1])
+  const shortcut=studies[Number(key)-1]
+  if(shortcut)ui.scene=shortcut.id
 })
 
 function endGrabTrack(){
@@ -427,7 +427,10 @@ function endGrabTrack(){
   reelGrab=null
 }
 
-function startReel(){
+async function startReel(){
+  const request=++selection
+  await Promise.all(studies.map(loadStudy))
+  if(request!==selection)return
   endGrabTrack()
   resetCamera()
   time=0
@@ -501,21 +504,30 @@ function animate(now){
   }
   requestAnimationFrame(animate)
 }
-async function selectStudy(id){
+function studyFor(id){
   if(id==='boss')id='smoker' // Preserve existing links.
-  const study=studies.find(s=>s.id===id)
-  if(!study&&current===studies[0])history.replaceState(null,'','#'+current.id)
-  switchStudy(study??studies[0])
+  return studies.find(s=>s.id===id)??studies[0]
+}
+async function selectStudy(id){
+  const request=++selection
+  const study=await loadStudy(studyFor(id))
+  if(request!==selection)return
+  if(study===current&&location.hash!=='#'+study.id)history.replaceState(null,'','#'+study.id)
+  switchStudy(study)
 }
 async function start(){
-  renderer=await makeRenderer($('#gpu'),fail)
+  const first=query.has('reel')?studies[0]:studyFor(location.hash.slice(1))
+  // Start the requested scene (including the physics fetch) alongside WebGPU.
+  const [graphics]=await Promise.all([
+    makeRenderer($('#gpu'),fail),
+    loadStudy(first).then(prepareStudy)
+  ])
+  renderer=graphics
   gui=new GUI({width:252})
   picker=makePicker(gui,ui)
-  if(query.has('reel')){
-    switchStudy(studies[0])
-    startReel()
-  }else{
-    await selectStudy(location.hash.slice(1))
+  switchStudy(first)
+  if(query.has('reel'))ui.reel()
+  else{
     const model=Number(query.get('turntable'))
     const seek=Number(query.get('t'))
     if(query.has('loop')){ui.loop(true);picker.show(false)}
@@ -542,7 +554,7 @@ async function start(){
     try{
       animate(now)
       // Wait once, after both the paper and ink passes have been submitted.
-      Promise.all([renderer.frameDone(),scene.ready]).then(()=>{
+      renderer.frameDone().then(()=>{
         if(!failed)document.body.classList.add('ready')
       }).catch(fail)
     }catch(error){fail(error)}

@@ -2,7 +2,8 @@ import { createCutFrames,clipMode } from './cut-frames.js'
 import cut from './cut.wgsl?raw'
 import { brushRecipe } from './brushes.js'
 import * as T from 'three'
-import { makeSheets } from './paper.js'
+import { makeSheets,sheetSize } from './paper.js'
+import PaperWorker from './paper-worker.js?worker&inline'
 import { createWashCycle } from './wash-cycle.js'
 import { createCardView,delayedRoot } from './orbit-cards.js'
 import { createMotionWash } from './moving-wash.js'
@@ -164,7 +165,19 @@ async function makePipelines(device,layouts) {
   return Promise.all([pipeline('wash'),pipeline('lightSprite',true),pipeline('drawing'),pipeline('lettering'),cast,pipeline('wash',false,true),wire])
 }
 
+// Let the GPU compile pipelines while a worker paints the two texture sheets.
+// Older browsers and pages that disallow blob workers keep the synchronous path.
+function paintSheets(){
+  if(typeof OffscreenCanvas==='undefined')return Promise.resolve(makeSheets())
+  return new Promise((resolve,reject)=>{
+    const worker=new PaperWorker()
+    worker.onmessage=({data})=>{worker.terminate();resolve(data)}
+    worker.onerror=event=>{event.preventDefault();worker.terminate();reject(event.error)}
+  }).catch(()=>makeSheets())
+}
+
 export async function makeRenderer(canvas,onLoss) {
+  const sheets=paintSheets()
   const adapter=await navigator.gpu?.requestAdapter({powerPreference:'high-performance'})
   if(!adapter)throw new Error('WebGPU is unavailable. Open this page in a WebGPU-enabled browser with hardware acceleration on, using localhost or HTTPS.')
   const device=await adapter.requestDevice()
@@ -185,8 +198,14 @@ export async function makeRenderer(canvas,onLoss) {
       {binding:4,visibility:F,sampler:{type:'comparison'}}]),
     groupLayout([5,6].map(binding=>({binding,visibility:V,buffer:{type:'read-only-storage'}}))),
   ]
-  const sheets=makeSheets()
-  const washMap=tile(device,sheets.wash),paperMap=tile(device,sheets.paper)
+  const size=[sheetSize,sheetSize]
+  const sheetTexture=()=>device.createTexture({size,format:'rgba8unorm',
+    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
+  const washMap=sheetTexture(),paperMap=sheetTexture()
+  const upload=sheets.then(({wash,paper})=>{
+    device.queue.writeTexture({texture:washMap},wash,{bytesPerRow:sheetSize*4},size)
+    device.queue.writeTexture({texture:paperMap},paper,{bytesPerRow:sheetSize*4},size)
+  })
   const filter={minFilter:'linear',magFilter:'linear'}
   const clamp=device.createSampler(filter)
   const repeat=device.createSampler({...filter,addressModeU:'repeat',addressModeV:'repeat'})
@@ -201,7 +220,7 @@ export async function makeRenderer(canvas,onLoss) {
   const staticWash=surfaceBindings(fixed)
   const [pipelines,paper,ink,cycle,seedInk]=await Promise.all([
     makePipelines(device,layouts),createPaperPass(device,washMap,paperMap),createGpuInk(canvas,onLoss,device),
-    createWashCycle(device,repaint,surfaceBindings),inkDepthPipeline(device)
+    createWashCycle(device,repaint,surfaceBindings),inkDepthPipeline(device),upload
   ])
   const sampleMotion=createMotionWash()
   const deposits=new WeakMap()

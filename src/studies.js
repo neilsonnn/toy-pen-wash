@@ -2,8 +2,6 @@ import { defaultCharacterTiming } from './character-time.js'
 import {fitMeasurements} from './figure-fit.js'
 import {defaultRedraw,defaultInkRedraw} from './wash-cycle.js'
 import { createCornell } from './cornell.js'
-import { blueBoss } from './blue-boss.js'
-import { createBoss,bossSections } from './boss.js'
 
 const portrait=new URL('../reference/blue-boss.jpg',import.meta.url).href
 const boss=new URL('../reference/mob-boss.jpg',import.meta.url).href
@@ -17,16 +15,23 @@ export const studies=[
     environment:light(0,75,'#948fa9','#fff7df',.88,.78,.15),
     style:{cast:1,nib:.7,grain:1.02,wet:1.19,rough:1.05,scrawl:.56,warp:.75,breaks:.25,bleed:1.05,underwash:1.27,registration:.78,
       dark:true,blackWash:1,leftCut:0,unpaint:0,sourceSize:1,power:1,bounce:1,notes:false}},
-  {id:'blue-boss',title:'Blue boss',ref:portrait,scale:.0017,create:blueBoss,paper:'#fbfaf7',
+  {id:'blue-boss',title:'Blue boss',ref:portrait,scale:.0017,load:()=>import('./blue-boss.js').then(m=>({create:m.blueBoss})),paper:'#fbfaf7',
     figure:light(-39,23,'#a5b3c8','#d8ecfc',.88,.57,.04),
     style:{worldCut:.058,clipSpace:'world',bottomCut:.04,clipRough:0,clipModels:true,surfaces:.36,
       brush:'filbert',brushSize:1.46,pooling:1.1,nib:.69,grain:.76,wet:.83,salt:1.24,rough:.91,bleed:.61,breaks:.15,inkTint:.83,underwash:.89,density:1.08,registration:.47,scrawl:.39,warp:.3}},
-  {id:'smoker', title:'Smoker', ref:boss,scale:.0017,create:createBoss,sections:bossSections,paper:'#fffefe',
+  {id:'smoker', title:'Smoker', ref:boss,scale:.0017,load:()=>import('./boss.js').then(m=>({create:m.createBoss,sections:m.bossSections})),paper:'#fffefe',
     figure:light(-33,29,'#bb8270','#fff1cf',.78,.65,-.08),
     // Sixteen heights across the drawing, relative to the paper cut.
     lowerEdge:[-106,-82,-29,24,11,64,66,35,14,3,-8,-22,-26,-16,-23,17],
     style:{supportingPortraits:true,clipSpace:'world',bottomCut:.1,pooling:1.16,wetBands:1.28,bristles:.79,cast:.22,nib:.59,inkTint:.86,grain:.56,wet:.62,salt:1.58,rough:.76,scrawl:.255,warp:.38,breaks:.175,bleed:.52,underwash:.63,registration:.38}},
 ]
+
+// Load the factory separately from construction so a superseded selection
+// never builds a rig or switches away from the latest requested scene.
+export async function loadStudy(study){
+  if(!study.create)Object.assign(study,await study.load())
+  return study
+}
 
 export function initial(study) {
   return {

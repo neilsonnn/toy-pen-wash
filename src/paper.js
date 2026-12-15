@@ -1,33 +1,25 @@
 // Bake two repeating sheets once. The screenspace pass always uses the same
 // paper relief. Only the wash moves, so pigment skips the very same ridges.
-import * as T from 'three'
+export const sheetSize=1024
 
 export function randomStream(seed) {
   return () => {
-    seed = (1664525 * seed + 1013904223) >>> 0
+    seed = (Math.imul(1664525,seed) + 1013904223) >>> 0
     return seed / 4294967296
   }
 }
 
 function sheet(size) {
-  const canvas = document.createElement('canvas')
+  const canvas = typeof document==='undefined' ? new OffscreenCanvas(size,size) : document.createElement('canvas')
   canvas.width = canvas.height = size
   return canvas.getContext('2d', {willReadFrequently: true})
-}
-
-function texture(pixels, size) {
-  const map = new T.DataTexture(pixels, size, size)
-  map.wrapS = map.wrapT = T.RepeatWrapping
-  map.minFilter = T.LinearMipmapLinearFilter
-  map.magFilter = T.LinearFilter
-  map.generateMipmaps = map.needsUpdate = true
-  return map
 }
 
 // Periodic cubic value noise at a handful of scales instead of evaluating
 // a large turbulence function per fragment on every animation frame.
 function field(n, rand) {
-  const values = Float32Array.from({length:n*n}, () => rand() * 2 - 1)
+  const values = new Float32Array(n*n)
+  for(let i=0;i<values.length;i++)values[i]=rand()*2-1
   return (u,v) => {
     u *= n
     v *= n
@@ -80,7 +72,7 @@ function bristles(ctx, rand, fibers) {
 
 export function makeSheets() {
   const rand = randomStream(60731)
-  const size=1024, ctx=sheet(size)
+  const size=sheetSize, ctx=sheet(size)
   const strokes=bristles(ctx,rand,false), fiber=bristles(ctx,rand,true)
   const wash = new Uint8ClampedArray(size*size*4)
   const paper = new Uint8ClampedArray(wash.length)
@@ -88,22 +80,24 @@ export function makeSheets() {
   for(let y=0, j=0;y<size;y++) for(let x=0;x<size;x++,j+=4) {
     const u=x/size,v=y/size
     const large=a(u,v), cloud=c(u,v), fleck=g(u,v), grit=h(u,v)
-    const wx=u+.026*b(u,v)+.009*d(u,v)+.003*f(u,v)+.001*grit
-    const wy=v+.019*c(u,v)+.006*e(u,v)+.002*fleck
-    const tide=b(wx,wy)*.52+c(wx,wy)*.27+d(wx,wy)*.14+e(wx,wy)*.07+grit*.026
+    const fine=f(u,v)
+    const wx=u+.026*b(u,v)+.009*d(u,v)+.003*fine+.001*grit
+    const wy=v+.019*cloud+.006*e(u,v)+.002*fleck
+    const mid=e(wx,wy)
+    const tide=b(wx,wy)*.52+c(wx,wy)*.27+d(wx,wy)*.14+mid*.07+grit*.026
     const bloom = Math.abs(tide + .18)
     const flakes = rand()+rand()-1
     // Cloud body, a narrow pool at the drying front, marks and granulation.
     wash[j]   = 128+large*42+tide*146 + (strokes[j]-128)*.36
-    wash[j+1] = 128+e(wx,wy)*34+f(wx,wy)*24+fleck*25+grit*20+flakes*31
+    wash[j+1] = 128+mid*34+f(wx,wy)*24+fleck*25+grit*20+flakes*31
                       +Math.max(0,1-bloom*18)*78 - Math.max(0,1-bloom*4)*27
     wash[j+2] = strokes[j]
     wash[j+3] = 128+grit*59+fleck*30+flakes*75
     // Fixed rough cotton stock with a scattering of inclusions.
     paper[j]   = 128+fleck*34+grit*47+flakes*73+(fiber[j]-128)*1.7
-    paper[j+1] = 128+f(u,v)*37+cloud*36+grit*16
+    paper[j+1] = 128+fine*37+cloud*36+grit*16
     paper[j+2] = 128+rand()*89-44+large*27+(fiber[j]-128)*.8
     paper[j+3] = rand()<.00076 ? rand()*253 : 0
   }
-  return { wash:texture(new Uint8Array(wash.buffer),size), paper:texture(new Uint8Array(paper.buffer),size) }
+  return {wash,paper}
 }
