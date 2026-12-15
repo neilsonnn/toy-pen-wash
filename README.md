@@ -1,6 +1,10 @@
-# Pen & Wash
+# toy-pen-wash
 
 Explore live Three.js studies in pen and watercolor. Start with the Cornell box, then switch to Blue Boss or Mob Boss. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
+
+[![Cornell box in motion](docs/cornell-box.webp)](https://raw.githubusercontent.com/neilsonnn/toy-pen-wash/main/docs/cornell-box.mp4)
+
+[Watch the full Cornell box demo](https://raw.githubusercontent.com/neilsonnn/toy-pen-wash/main/docs/cornell-box.mp4) · MP4 · 28 seconds · 18.6 MB
 
 ## Quick start
 
@@ -13,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open [Pen & Wash](http://127.0.0.1:5327/). Choose Cornell, Blue Boss or Mob Boss in the top-left picker.
+Open [toy-pen-wash](http://127.0.0.1:5327/). Choose Cornell, Blue Boss or Mob Boss in the top-left picker.
 
 Run `npm test` to check the engine or `npm run build` to generate the static gallery in `dist/`. Serve it over HTTPS or localhost for WebGPU. Use `npm run preview` to check the build locally.
 
