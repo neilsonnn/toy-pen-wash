@@ -4,7 +4,7 @@ Explore live Three.js studies in pen and watercolor. Start with the Cornell box,
 
 [![Cornell box in motion](docs/cornell-box.webp)](https://raw.githubusercontent.com/neilsonnn/toy-pen-wash/main/docs/cornell-box.mp4)
 
-[Watch the full Cornell box demo](https://raw.githubusercontent.com/neilsonnn/toy-pen-wash/main/docs/cornell-box.mp4) · MP4 · 28 seconds · 18.6 MB
+[Download the full Cornell box demo](https://raw.githubusercontent.com/neilsonnn/toy-pen-wash/main/docs/cornell-box.mp4) · MP4 · 28 seconds · 18.6 MB
 
 ## Quick start
 
