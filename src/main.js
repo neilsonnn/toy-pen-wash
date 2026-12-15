@@ -502,6 +502,7 @@ function animate(now){
   requestAnimationFrame(animate)
 }
 async function selectStudy(id){
+  if(id==='boss')id='smoker' // Preserve existing links.
   const study=studies.find(s=>s.id===id)
   if(!study&&current===studies[0])history.replaceState(null,'','#'+current.id)
   switchStudy(study??studies[0])

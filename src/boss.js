@@ -105,10 +105,9 @@ function blink(t){
 
 function pose(root,index,m){
   const middle=index===0,left=index===1
-  root.visible=middle
   const bones={}
   root.traverse(o=>{if(o.isBone)bones[o.name]=o})
-  root.name=['Boss · central','Boss · profile','Boss · eyes closed'][index]
+  root.name=['Smoker · central','Smoker · profile','Smoker · eyes closed'][index]
   const target=[V(23,102,0),V(-473,11,-1000),V(466,80,-1730)][index]
   const scale=[1,.779,.57][index]
   const torsoAngle=[-.463,-Math.PI/2,-.18][index]

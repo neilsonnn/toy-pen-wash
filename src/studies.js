@@ -21,11 +21,11 @@ export const studies=[
     figure:light(-39,23,'#a5b3c8','#d8ecfc',.88,.57,.04),
     style:{worldCut:.058,clipSpace:'world',bottomCut:.04,clipRough:0,clipModels:true,surfaces:.36,
       brush:'filbert',brushSize:1.46,pooling:1.1,nib:.69,grain:.76,wet:.83,salt:1.24,rough:.91,bleed:.61,breaks:.15,inkTint:.83,underwash:.89,density:1.08,registration:.47,scrawl:.39,warp:.3}},
-  {id:'boss', title:'Mob boss', ref:boss,scale:.0017,create:createBoss,sections:bossSections,paper:'#fffefe',
+  {id:'smoker', title:'Smoker', ref:boss,scale:.0017,create:createBoss,sections:bossSections,paper:'#fffefe',
     figure:light(-33,29,'#bb8270','#fff1cf',.78,.65,-.08),
     // Sixteen heights across the drawing, relative to the paper cut.
     lowerEdge:[-106,-82,-29,24,11,64,66,35,14,3,-8,-22,-26,-16,-23,17],
-    style:{supportingPortraits:false,clipSpace:'world',bottomCut:.1,pooling:1.16,wetBands:1.28,bristles:.79,cast:.22,nib:.59,inkTint:.86,grain:.56,wet:.62,salt:1.58,rough:.76,scrawl:.255,warp:.38,breaks:.175,bleed:.52,underwash:.63,registration:.38}},
+    style:{supportingPortraits:true,clipSpace:'world',bottomCut:.1,pooling:1.16,wetBands:1.28,bristles:.79,cast:.22,nib:.59,inkTint:.86,grain:.56,wet:.62,salt:1.58,rough:.76,scrawl:.255,warp:.38,breaks:.175,bleed:.52,underwash:.63,registration:.38}},
 ]
 
 export function initial(study) {

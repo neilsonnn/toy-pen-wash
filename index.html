@@ -4,19 +4,28 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <title>pen-wash</title>
-  <link rel="icon" href="/src/seal.svg" type="image/svg+xml" />
+  <!-- Suppress the host site’s default tab icon. -->
+  <link rel="icon" href="data:," />
   <style>
     #opening{position:fixed;inset:0;z-index:2000;background:#0d0e15;transition:opacity 195ms ease-out,visibility 0s 195ms}
-    #opening img{display:block;width:100%;height:100%;object-fit:cover}
+    #opening img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none;-webkit-user-drag:none}
+    #opening::after{
+      content:"";position:absolute;bottom:max(5.5%,env(safe-area-inset-bottom));left:50%;
+      width:96px;height:1px;transform:translateX(-50%);
+      background:linear-gradient(90deg,#fff4 30%,#fff 50%,#fff4 70%) 100% 0/300%;
+      animation:progress 1.4s ease-in-out infinite
+    }
+    @keyframes progress{to{background-position:0 0}}
+    .ready #opening::after{animation:none}
     .ready #opening{opacity:0;visibility:hidden;pointer-events:none}
-    @media(prefers-reduced-motion:reduce){#opening{transition:none}}
+    @media(prefers-reduced-motion:reduce){#opening{transition:none}#opening::after{animation:none;background-position:50% 0}}
   </style>
 </head>
 <body>
   <!-- Match the Cornell camera's 1.16 minimum aspect. Crop only the extra paper. -->
   <picture id="opening">
     <source media="(min-aspect-ratio: 29/25)" srcset="./src/opening/wide.webp" />
-    <img src="./src/opening/tall.webp" alt="Loading the Cornell box" fetchpriority="high" />
+    <img src="./src/opening/tall.webp" alt="Loading the Cornell box" fetchpriority="high" draggable="false" />
   </picture>
   <div id="frame">
     <main id="art" tabindex="0"><canvas id="gpu"></canvas></main>
@@ -57,15 +66,14 @@
               M87 12C83 10 80 14 84 16Q90 22 80 22"/>
           </svg>
         </button>
-        <button data-scene="boss" aria-label="Mob Boss">
+        <button data-scene="smoker" aria-label="Smoker">
           <svg aria-hidden="true" viewBox="0 0 88 30">
-            <path d="M2 23L9 5L9.5 20Q15 9 19 5L17 23
-              M27 12C21 11 19 25 25 22C31 20 30 11 26 13
-              M36 4L31 22C33 14 42 7 40 15Q39 21 32 22"/>
-            <path transform="translate(4)" d="M51 7L47 23M46 9C55 1 66 6 51 14C66 11 58 24 47 22
-              M65 12C60 10 57 24 64 22C69 20 68 12 65 12
-              M76 12C72 10 68 14 72 16S75 23 68 22
-              M83 12C79 10 76 14 80 16Q86 22 76 22"/>
+            <path transform="translate(6)" d="M16 7C13 3 3 8 6 12C8 14 15 15 12 19S4 24 2 20
+              M18 12L16 22C20 12 27 7 24 17L23 22C28 10 34 8 31 17Q29 24 33 21
+              M41 12C35 10 32 24 39 22C44 21 46 11 41 12
+              M52 4Q50 9 46 22M56 11L48 17Q52 24 56 21
+              M59 18C69 16 67 8 62 12S56 27 66 20
+              M70 12L68 22Q72 11 77 12"/>
           </svg>
         </button>
       </div>

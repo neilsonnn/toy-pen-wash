@@ -1,6 +1,6 @@
 # toy-pen-wash
 
-Explore live Three.js studies in pen and watercolor. Start with the Cornell box, then switch to Blue Boss or Mob Boss. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
+Explore live Three.js studies in pen and watercolor. Start with the Cornell box, then switch to Blue Boss or Smoker. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
 
 [![Cornell box in motion](docs/cornell-box.webp)](https://raw.githubusercontent.com/neilsonnn/toy-pen-wash/main/docs/cornell-box.mp4)
 
@@ -17,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open [toy-pen-wash](http://127.0.0.1:5327/). Choose Cornell, Blue Boss or Mob Boss in the top-left picker.
+Open [toy-pen-wash](http://127.0.0.1:5327/). Choose Cornell, Blue Boss or Smoker in the top-left picker.
 
 Run `npm test` to check the engine or `npm run build` to generate the static gallery in `dist/`. Serve it over HTTPS or localhost for WebGPU. Use `npm run preview` to check the build locally.
 
@@ -37,11 +37,11 @@ Select a handwritten scene name in the upper left. The red ring marks the curren
 | --- | --- | --- |
 | **1** | [Cornell box](http://127.0.0.1:5327/#cornell) | Move the solids under one ceiling light and compare the dark default with the [light room](http://127.0.0.1:5327/?light=light#cornell). |
 | **2** | [Blue boss](http://127.0.0.1:5327/#blue-boss) | Inspect the brow and the two-tone jacket on the portrait bust. |
-| **3** | [Mob boss](http://127.0.0.1:5327/#boss) | Inspect the central figure, left profile and closed-eye portrait individually. |
+| **3** | [Smoker](http://127.0.0.1:5327/#smoker) | Inspect the central figure, left profile and closed-eye portrait individually. |
 
 ### Recording
 
-[Play the 24-second reel](http://127.0.0.1:5327/?reel=1#cornell) or choose **Settings → Recording → Play reel**. In the dark Cornell box a hand picks up the sphere, releases it, then lifts and drops the shorter block. The cursor follows the point of contact as each object rotates. Rapier simulates both throws at 120 Hz. Blue Boss and Mob Boss each wipe from the original painting into the live scene. The last six frames return to Cornell’s opening pose. The recording frame hides studio controls and Cornell callouts and fits the original aspect.
+[Play the 24-second reel](http://127.0.0.1:5327/?reel=1#cornell) or choose **Settings → Recording → Play reel**. In the dark Cornell box a hand picks up the sphere, releases it, then lifts and drops the shorter block. The cursor follows the point of contact as each object rotates. Rapier simulates both throws at 120 Hz. Blue Boss and Smoker each wipe from the original painting into the live scene. The last six frames return to Cornell’s opening pose. The recording frame hides studio controls and Cornell callouts and fits the original aspect.
 
 - **Reference**, **Watercolor** and **Clay AO** show the percentage of the frame occupied by each layer. Dragging a slider takes over from the automatic wipe. Cornell uses **Linework** for the first layer. **Clay AO** is available for manual inspection only.
 - **Loop** plays just the current study. **Seconds** sets the duration of that loop. Cornell stays interactive in this mode. The other studies cycle between reference and watercolor.
@@ -50,7 +50,7 @@ Select a handwritten scene name in the upper left. The red ring marks the curren
 
 ### Character models
 
-**Mob boss** shares one [tailored model](src/boss.js) across three 48-bone rigs. Only the central figure appears by default. **Settings → Side portraits** restores the left profile and the closed-eye portrait without changing the framing. The reference painting always shows all three. The boss holds the cigarette at his lips as he blinks and glances sideways. **Look at camera** moves his eyes alone. Smoke curls continuously from both nostrils in a [36-drawing 3D loop](src/boss-smoke.js). **Tailoring & hat** adjusts the jacket, shoulders, crown and brim. **Face & color** changes the facial proportions, eye wash and reflected blue. **Unpainted areas → Jacket cut** moves the sloping paint boundary on the central jacket.
+**Smoker** shares one [tailored model](src/boss.js) across three 48-bone rigs. All three portraits appear by default. Turn off **Settings → Side portraits** to isolate the central figure. The reference painting always shows all three. The smoker holds the cigarette at his lips as he blinks and glances sideways. **Look at camera** moves his eyes alone. Smoke curls continuously from both nostrils in a [36-drawing 3D loop](src/boss-smoke.js). **Tailoring & hat** adjusts the jacket, shoulders, crown and brim. **Face & color** changes the facial proportions, eye wash and reflected blue. **Unpainted areas → Jacket cut** moves the sloping paint boundary on the central jacket.
 
 ### Cornell box
 
@@ -83,7 +83,7 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 
 **Refresh on 24s** is on across the studio. At 24 fps the entire drawing gets fresh ink and pigment once per second, including the background and stationary props. **Redraw on camera** adds an exposure when the view changes. This is on by default for character studies and Cornell box. Turn off **Refresh on 24s** to redraw only on a camera change. A blink or hand gesture then carries the existing paint through the pose.
 
-**Poses** sets animation timing independently of **Orbit & redraw**. The defaults advance the pose every three frames and sample the camera every four. When the sampled transform changes, the whole scene gets fresh ink and watercolor. **Card orbit** holds the viewing angle of marked objects between these samples. The pivot follows the camera in position and scale. **Animation → Lock position** pins the entire projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#boss) and [free orbit](http://127.0.0.1:5327/?cards=0#boss). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Blue Boss](http://127.0.0.1:5327/?cards=stutter#blue-boss).
+**Poses** sets animation timing independently of **Orbit & redraw**. The defaults advance the pose every three frames and sample the camera every four. When the sampled transform changes, the whole scene gets fresh ink and watercolor. **Card orbit** holds the viewing angle of marked objects between these samples. The pivot follows the camera in position and scale. **Animation → Lock position** pins the entire projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#smoker) and [free orbit](http://127.0.0.1:5327/?cards=0#smoker). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Blue Boss](http://127.0.0.1:5327/?cards=stutter#blue-boss).
 
 **Redraw offset ×** changes the shape of the pen strokes. The renderer measures distance along each stroke and adjusts two control points, keeping the ends pinned. Short marks have less freedom to move. Automatic contours bend across the local surface edge and settle at corners. The locations of the pen lifts change with the drawing.
 
@@ -99,7 +99,7 @@ For motion-dependent pigment, switch off **Animation → Refresh on 24s** in the
 
 **Watercolor → Brush** defaults to **Broad flat brush** for wide square-ended pulls. Choose **Granulated wash** for irregular wet pools, **Soft filbert** for fine downward strokes or **Dry bristle** for broken marks. **Brush size** scales the pattern. **Pooling** adjusts pigment buildup. **Underpainting** shifts the first deposit, **Ink offset** moves the wash relative to the pen and **Overpaint** lets color bleed past the drawing.
 
-With **Soft filbert** and **On mesh**, the first wash pools across each piece of fabric. **Drying bands** adjusts the depth of those horizontal deposits. **Bristles** adjusts the finer tracks. The boss’s stitched panels share a continuous wash along matching edges. The crown, ribbon, brim and sleeves each have their own deposits. Broad pools stay in place while the finer pigment refreshes at the selected interval.
+With **Soft filbert** and **On mesh**, the first wash pools across each piece of fabric. **Drying bands** adjusts the depth of those horizontal deposits. **Bristles** adjusts the finer tracks. The smoker’s stitched panels share a continuous wash along matching edges. The crown, ribbon, brim and sleeves each have their own deposits. Broad pools stay in place while the finer pigment refreshes at the selected interval.
 
 In **Ink**, **Line width** controls silhouettes and modeled strokes together. The renderer combines depth edges and authored strokes before applying the pen, so an accent on a silhouette receives one deposit. **Pigment tint** picks up local color. Only geometry determines the silhouette, so changes in light and pigment cannot add outlines. Filled shapes such as pupils and glints stay intact through a pen lift. Where two paper reserves overlap, the painter can set `seamInk` on each material. The pen follows the higher of those two pressures.
 
@@ -107,20 +107,20 @@ In **Ink**, **Line width** controls silhouettes and modeled strokes together. Th
 
 ## Leave paper exposed
 
-**Cut paint & ink** removes both the surface and its linework. Zoom out in [Mob boss](http://127.0.0.1:5327/#boss) to see the three portraits floating above the paper. The cut has four modes.
+**Cut paint & ink** removes both the surface and its linework. Zoom out in [Smoker](http://127.0.0.1:5327/#smoker) to see the three portraits floating above the paper. The cut has four modes.
 
 | Space | Result |
 | --- | --- |
-| World | The plane stays in the scene as the camera moves. This is the boss default. |
+| World | The plane stays in the scene as the camera moves. This is the default for Smoker. |
 | Object | Each prop or character carries the plane with it from its starting pose. The character's skin, clothes and separate ink share one frame at the root of the rig. |
 | Screen | The cut stays on the page while the camera moves. |
 | Off | All surfaces and strokes can draw. The other paint reserves still apply. |
 
-**Height** is measured up from the bottom of the starting composition in frame heights. At 0.5 the plane crosses the center. Negative values expose more of the lower body. **Angle** rotates the edge and **Depth tilt** tips the 3D plane. **Rough edge** changes the texture of the cut. On the boss, **Shaped edge** follows the sleeve and shoulder. Turn it off and set roughness to zero for a straight edge. Isolated models are complete by default. Enable **Clip model views** to inspect a cut on one pose. Topology always shows the complete surface.
+**Height** is measured up from the bottom of the starting composition in frame heights. At 0.5 the plane crosses the center. Negative values expose more of the lower body. **Angle** rotates the edge and **Depth tilt** tips the 3D plane. **Rough edge** changes the texture of the cut. In Smoker, **Shaped edge** follows the sleeve and shoulder. Turn it off and set roughness to zero for a straight edge. Isolated models are complete by default. Enable **Clip model views** to inspect a cut on one pose. Topology always shows the complete surface.
 
 The [cut frame](src/cut-frames.js) drives clipping of the color, hand-drawn marks and shadow casters before depth testing. A small stencil suppresses automatic ink along the new boundary. **Paper edge → World cut** is a separate paint-only effect that leaves the drawing visible.
 
-In **Paper edge → Vignette**, compare **Paper only** with **By surface**. The latter gives each piece a projected anchor, a delay and a wetting rate. Patches creep across the surface as it moves through the frame. **Follow surfaces** blends the two approaches, **Patch size** changes the scale and **Keep ink at edges** preserves the drawing. Enable **Sync across scenes** to carry edge settings into each subsequent study. Try [Blue Boss](http://127.0.0.1:5327/?edge=0.28#blue-boss) and [Mob boss](http://127.0.0.1:5327/?edge=0.28#boss) with the same vignette.
+In **Paper edge → Vignette**, compare **Paper only** with **By surface**. The latter gives each piece a projected anchor, a delay and a wetting rate. Patches creep across the surface as it moves through the frame. **Follow surfaces** blends the two approaches, **Patch size** changes the scale and **Keep ink at edges** preserves the drawing. Enable **Sync across scenes** to carry edge settings into each subsequent study. Try [Blue Boss](http://127.0.0.1:5327/?edge=0.28#blue-boss) and [Smoker](http://127.0.0.1:5327/?edge=0.28#smoker) with the same vignette.
 
 **Unpainted areas** can reserve an entire material region or up to 32 spots. Turn on **Lift paint** and click the model. The [picker](src/reserve.js) follows the refracted camera ray back to the surface. A mark on shared geometry follows the corresponding part of every pose. Turn on **World space** before placing a mark to keep it fixed in the scene. **Reset scene** restores the current study's defaults. Reloading clears edits.
 

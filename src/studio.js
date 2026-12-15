@@ -18,7 +18,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   gui.add(ui,'scene',scenes).name('Scene')
   add(gui,'topology','Topology')
   if(views.list.length)gui.add(ui,'view',choices(['Reference',...views.list.map(([name,,aim])=>aim?name:'Model · '+name)])).name('View')
-  const cast=study.id==='boss'&&add(gui,'supportingPortraits','Side portraits')
+  const cast=study.id==='smoker'&&add(gui,'supportingPortraits','Side portraits')
   gui.add(ui,'playing').name('Play')
   const cards=settings.cardOrbit!=null
   if(cards)add(gui,'cardOrbit','Card orbit')
@@ -81,7 +81,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const parts=[]
   if(study.figure&&!notes){
     const holds={'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,Smooth:0}
-    if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='boss'?'Smoke':'Head & body',holds))
+    if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='smoker'?'Smoke':'Head & body',holds))
     parts.push(add(timing,'eyeFrames','Eyes',holds))
   }
   add(cards?gui:timing,'cameraRedraw','Redraw on camera')
@@ -148,7 +148,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
 
   const lift=folder('Unpainted areas')
   add(lift,'authored','Authored reserves')
-  if(study.id==='boss')range(lift,'cut','Jacket cut',-600,310,1)
+  if(study.id==='smoker')range(lift,'cut','Jacket cut',-600,310,1)
   const regions=new Set()
   scene.scene.traverse(o=>regions.add(o.material?.userData.region))
   const labels=notes?solids:materials

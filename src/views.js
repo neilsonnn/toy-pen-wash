@@ -2,8 +2,8 @@ import { Box3, Vector3 } from 'three'
 
 const presets={
   'blue-boss':[['Blue boss','Blue boss']],
-  boss:[
-    ['The boss','Boss · central'],['Left portrait','Boss · profile'],['Right portrait','Boss · eyes closed'],
+  smoker:[
+    ['Smoker','Smoker · central'],['Left portrait','Smoker · profile'],['Right portrait','Smoker · eyes closed'],
   ],
 }
 
@@ -35,8 +35,8 @@ export function makeViews({scene,camera},id,orbit){
     scene.children.forEach((c,j)=>c.visible=visible[j])
     scene.background=background
     if(!list.length){orbit.reset();return}
-    orbit.minZoom=id==='boss'?.12:.35
-    orbit.maxZoom=id==='boss'?12:5
+    orbit.minZoom=id==='smoker'?.12:.35
+    orbit.maxZoom=id==='smoker'?12:5
     orbit.minDistance=distance*.18
     orbit.maxDistance=distance*2.1
     orbit.reset()
@@ -53,7 +53,7 @@ export function makeViews({scene,camera},id,orbit){
       const bounds=new Box3().setFromObject(root,true)
       const head=root.getObjectByName('Head')
       const size=bounds.getSize(new Vector3())
-      let height=portrait?size.y*(id==='boss'?.24:.34):size.y*1.16
+      let height=portrait?size.y*(id==='smoker'?.24:.34):size.y*1.16
       const focus=bounds.getCenter(orbit.target)
       if(reserve){
         // Keep the entire painted region centered while circling the model.
@@ -69,7 +69,7 @@ export function makeViews({scene,camera},id,orbit){
       }
       const axis=new Vector3(0,0,1)
       if(head?.userData.forward)axis.copy(head.userData.forward).transformDirection(head.matrixWorld)
-      else if(head && (id!=='boss'||!portrait))head.getWorldDirection(axis)
+      else if(head && (id!=='smoker'||!portrait))head.getWorldDirection(axis)
       axis.setY(0).normalize()
       let d=distance
       if(camera.isOrthographicCamera){
