@@ -124,8 +124,11 @@ function inkDepthPipeline(device) {
     @vertex fn page(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
       return vec4f(f32((i<<1u)&2u)*2.-1.,f32(i&2u)*2.-1.,0.,1.);
     }
-    @fragment fn depth(@builtin(position) pos:vec4f) -> @builtin(frag_depth) f32 {
-      return textureLoad(surfaces,vec2i(pos.xy),0);
+    // WebKit treats a bare scalar return as color attachment 0 even
+    // with frag_depth. A struct keeps the depth output separate.
+    struct PenDepth { @builtin(frag_depth) value: f32 }
+    @fragment fn depth(@builtin(position) pos:vec4f) -> PenDepth {
+      return PenDepth(textureLoad(surfaces,vec2i(pos.xy),0));
     }
   `})
   return device.createRenderPipelineAsync({
