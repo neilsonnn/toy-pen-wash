@@ -503,7 +503,7 @@ export async function makeRenderer(canvas,onLoss) {
     device.queue.submit([encoder.finish()])
     ink.draw(sheet,inkView,fillView,settings,cel,zoom)
   }
-  return {resize,apply,render}
+  return {resize,apply,render,frameDone:()=>device.queue.onSubmittedWorkDone()}
 }
 
 function drawGeometry(pass,buffers){

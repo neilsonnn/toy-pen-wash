@@ -85,7 +85,7 @@ function fail(error) {
   console.error(error)
   const message=$('#loading')
   message.hidden=false
-  message.setAttribute('role','alert')
+  $('#opening').hidden=true
   message.textContent=error.message||'WebGPU could not initialize.'
 }
 
@@ -535,10 +535,16 @@ async function start(){
   window.addEventListener('hashchange',()=>selectStudy(location.hash.slice(1)).catch(fail))
   document.addEventListener('visibilitychange',()=>{previous=0;dirty=true})
   new ResizeObserver(resize).observe(art)
-  if(!failed)$('#loading').hidden=true
-  document.body.classList.add('ready')
   // Use the same clock for every frame. The first RAF timestamp can
   // precede performance.now() when WebGPU finishes loading mid-frame.
-  requestAnimationFrame(animate)
+  requestAnimationFrame(now=>{
+    try{
+      animate(now)
+      // Wait once, after both the paper and ink passes have been submitted.
+      Promise.all([renderer.frameDone(),scene.ready]).then(()=>{
+        if(!failed)document.body.classList.add('ready')
+      }).catch(fail)
+    }catch(error){fail(error)}
+  })
 }
 start().catch(fail)
