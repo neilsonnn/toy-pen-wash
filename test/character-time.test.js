@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PerspectiveCamera } from 'three'
 import { characterTime,createPlayback,exposureAt } from '../src/character-time.js'
 
-const split={cardOrbit:true,animationRhythm:'threes',cardRhythm:'fours',cameraRedraw:true,refresh24:true}
+const split={cardOrbit:true,animationRhythm:'threes',cameraReink:'fours',cameraRewash:0,washRedraw:24,inkRedraw:4}
 
 test('free orbit follows the live camera',()=>{
   const camera=new PerspectiveCamera(),clock=createPlayback()

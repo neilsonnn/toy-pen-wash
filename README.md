@@ -1,6 +1,6 @@
 # toy-pen-wash
 
-Explore live Three.js studies in pen and watercolor. Move from a Cornell box and two portraits to tabletop studies, a room at night and four city views. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
+Explore live Three.js studies in pen and watercolor. Move from a Cornell box and two portraits to tabletop studies, a room at night and two city views. The WebGPU renderer draws the meshes from the live camera. Reference paintings appear only in the comparison overlay.
 
 [![Cornell box in motion](docs/cornell-box.webp)](https://raw.githubusercontent.com/neilsonnn/toy-pen-wash/main/docs/cornell-box.mp4)
 
@@ -25,7 +25,7 @@ Run `npm test` to check the engine or `npm run build` to generate the static gal
 
 Select a handwritten scene name in the upper left. The red ring marks the current scene. The sliders in the upper right open **Settings**. The fountain pen nib immediately to their left toggles **Slow physics**. It turns red when enabled. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.
 
-- In any study with a reference painting, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. The reference stays fixed. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
+- In any study with a reference painting, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. Pinching or scrolling changes lens zoom from the current position, even in Hillside. The reference stays fixed. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
 - With the divider focused, use the left and right arrows for 1% steps or hold **Shift** for 10%. **Home** hides the original and **End** reveals it in full.
 - Open **Settings** and turn on **Topology** to see the triangles of the posed surfaces through the same lens. Turn it off to return to your previous paint and ink settings.
 - In the upper-right panel, **View** selects a camera or an isolated model where available. Select a model to enable **Camera → Portrait**.
@@ -36,17 +36,15 @@ Select a handwritten scene name in the upper left. The red ring marks the curren
 | Key | Study | What to try |
 | --- | --- | --- |
 | **1** | [Cornell box](http://127.0.0.1:5327/#cornell) | Move the solids under one ceiling light and compare the dark default with the [light room](http://127.0.0.1:5327/?light=light#cornell). |
-| **2** | [Blue boss](http://127.0.0.1:5327/#blue-boss) | Inspect the brow and the two-tone jacket on the portrait bust. |
-| **3** | [Smoker](http://127.0.0.1:5327/#smoker) | Inspect the central figure, left profile and closed-eye portrait individually. |
+| **2** | [Hillside](http://127.0.0.1:5327/#hillside) | Follow the wires up past the vending machine to the wind in the trees. |
+| **3** | [Blue boss](http://127.0.0.1:5327/#blue-boss) | Inspect the brow and the two-tone jacket on the portrait bust. |
 | **4** | [Coffee](http://127.0.0.1:5327/#coffee) | Tip the cup, then spill water on the coffee stain to dilute it. |
-| **5** | [Audio](http://127.0.0.1:5327/#audio) | Watch the tape travel and the four VU needles respond. |
+| **5** | [Tapedeck](http://127.0.0.1:5327/#tapedeck) | Watch the tape travel and the four VU needles respond. |
 | **6** | [Night room](http://127.0.0.1:5327/#nightroom) | Watch the television light shift on the furniture and the skyline twinkle beyond the curtains. |
-| **7** | [Hillside](http://127.0.0.1:5327/#hillside) | Follow the wires up past the vending machine to the wind in the trees. |
-| **8** | [Orb](http://127.0.0.1:5327/#orb) | Orbit over the rooftops as the eye scans the city. |
-| **9** | [Neon](http://127.0.0.1:5327/#neon) | Look up through the fisheye lens at the night sky between the signs. |
-| **Shift + 0** | [Crossing](http://127.0.0.1:5327/#crossing) | Look past the traffic signals and through the green gateway to the shops. |
+| **7** | [Neon](http://127.0.0.1:5327/#neon) | Look up through the fisheye lens at the night sky between the signs. |
+| **8** | [Smoker](http://127.0.0.1:5327/#smoker) | Start with the central figure alone. Turn on **Side portraits** to add the left profile and the closed-eye portrait. |
 
-### Audio
+### Tapedeck
 
 The two reels drive the same length of tape at different angular speeds. The deck and amplifier needles share the gallery’s **Slow physics** pose rhythm. Switch it off for continuous motion. Press **P** to pause, then use **,** and **.** to step through the drawings.
 
@@ -54,19 +52,21 @@ The two reels drive the same length of tape at different angular speeds. The dec
 
 Drag the cup, tumbler, press or water carafe to pick it up. Scroll while holding to change its depth. The press stays sealed as the coffee sloshes inside. Crema follows the rim of the coffee, and thin drops let more light through. Only the tablecloth absorbs spills. A second spill of water can lighten the coffee stain. Press **B** to return the vessels, refill them and clear the cloth. The reset arrow also restores the camera.
 
+On touch-first devices, the glass and water use transparent washes with direct sunlight and cast shadows. Live reflections, refraction and caustics are disabled. The liquids and spills use the same simulation on all devices.
+
 ### Room and street drawings
 
-Press **R** to compare a landmark, then **L** to inspect its linework. Drag across the roofs or window frames to see how the drawing separates in depth. Under **Settings → Camera**, try **Straight lens** and **Study lens** from the same position. Press **0** to return to the starting viewpoint.
+Press **R** to compare a landmark, then **L** to inspect its linework. Drag across the roofs or window frames to see how the drawing separates in depth. Hillside defaults to a curved road and bowed buildings. Turn off **Settings → Camera → Hillside lens** to try the equidistant projection. **Fisheye diagonal (°)** sets the full corner-to-corner angle at 1× zoom. The environment scenes support up to 300° using six views above 150°. For a flat projection, set the angle to zero. Try **Straight lens** and **Study lens** from the same position. Press **0** to return to the starting viewpoint.
 
-The scenes use world dimensions for buildings, furniture and props. The [lens](src/lens.js) bends the view after projection, so a change of viewpoint reveals the sides of the same objects. The [drawing kit](src/drawing-kit.js) sweeps ink along paths and groups fixed geometry by pigment. Repeated details such as leaves, windows and roof equipment are generated from patterns. Moving parts retain their own transforms and follow the **Poses** setting. In **Slow physics**, **Orbit & redraw** samples one camera for the whole scene, so foreground and distant objects share a viewpoint throughout each hold.
+The scenes use world dimensions for buildings, furniture and props. The [lens](src/lens.js) bends the view after projection, so a change of viewpoint reveals the sides of the same objects. The [drawing kit](src/drawing-kit.js) sweeps ink along paths and groups fixed geometry by pigment. Repeated details such as leaves, windows and roof equipment are generated from patterns. Moving parts retain their own transforms and follow the **Poses** setting. With **Hold whole camera** enabled, foreground and distant objects share a viewpoint throughout each hold.
 
 Use `paint('#faf8f3', {wash:'#91adcf'})` to carry a single watercolor wash across several surfaces. Matching washes share one broad stroke across the sheet, with fine granulation anchored in world space. The shade can run across a building and its trim without restarting at the corners. Use `washStrength` between 0 and 1 to let local shading through. Full strength preserves ink, cast shadows and intentional glazes.
 
-In Night room, the [television](src/nightroom-light.js) casts light onto the furniture. The renderer calculates visibility from the screen once for the fixed set and varies the intensity during playback. The curtains move independently of that light map.
+In Night Room, the [television and window](src/nightroom-light.js) cast overlapping warm and cool washes. The renderer calculates visibility from each light once when the room loads. During playback the TV flickers, the curtains sway and the [city lights](src/nightroom-city.js) pulse. The curtains move independently of the fixed shadows.
 
 ### Recording
 
-[Play the 80-second reel](http://127.0.0.1:5327/?reel=1#cornell) or choose **Settings → Recording → Play reel**. In the dark Cornell box a hand picks up the sphere, releases it, then lifts and drops the shorter block. The cursor follows the point of contact as each object rotates. Rapier simulates both throws at 120 Hz. The remaining nine shots wipe from the original painting into the live scene. The last six frames return to Cornell’s opening pose. The recording frame hides studio controls and Cornell callouts and fits the original aspect.
+[Play the 64-second reel](http://127.0.0.1:5327/?reel=1#cornell) or choose **Settings → Recording → Play reel**. In the dark Cornell box a hand picks up the sphere, releases it, then lifts and drops the shorter block. The cursor follows the point of contact as each object rotates. Rapier simulates both throws at 120 Hz. The remaining seven shots wipe from the original painting into the live scene. The last six frames return to Cornell’s opening pose. The recording frame hides studio controls and Cornell callouts and fits the original aspect.
 
 - **Reference**, **Watercolor** and **Clay AO** show the percentage of the frame occupied by each layer. Dragging a slider takes over from the automatic wipe. Cornell uses **Linework** for the first layer. **Clay AO** is available for manual inspection only.
 - **Loop** plays just the current study. **Seconds** sets the duration of that loop. Cornell stays interactive in this mode. The other studies cycle between reference and watercolor.
@@ -75,11 +75,11 @@ In Night room, the [television](src/nightroom-light.js) casts light onto the fur
 
 ### Character models
 
-**Smoker** shares one [tailored model](src/boss.js) across three 48-bone rigs. All three portraits appear by default. Turn off **Settings → Side portraits** to isolate the central figure. The reference painting always shows all three. The smoker holds the cigarette at his lips as he blinks and glances sideways. **Look at camera** moves his eyes alone. Smoke curls continuously from both nostrils in a [36-drawing 3D loop](src/boss-smoke.js). **Tailoring & hat** adjusts the jacket, shoulders, crown and brim. **Face & color** changes the facial proportions, eye wash and reflected blue. **Unpainted areas → Jacket cut** moves the sloping paint boundary on the central jacket.
+**Smoker** shares one [tailored model](src/boss.js) across three 48-bone rigs. The central figure appears alone by default. Turn on **Settings → Side portraits** to show all three figures. The reference painting always shows all three. The smoker holds the cigarette at his lips as he blinks and glances sideways. **Look at camera** moves his eyes alone. Smoke curls continuously from both nostrils in a [36-drawing 3D loop](src/boss-smoke.js). **Tailoring & hat** adjusts the jacket, shoulders, crown and brim. **Face & color** changes the facial proportions, eye wash and reflected blue. **Unpainted areas → Jacket cut** moves the sloping paint boundary on the central jacket.
 
 ### Cornell box
 
-Hover over a block or the sphere until the pointer appears. Drag to grab it at that point, scroll while holding to change its depth and release to throw. Drag empty space to orbit. [Rapier](src/box-physics.js) loads on the first visit and simulates at 120 fixed steps per second. The two blocks and sphere show a new rotation every two frames while the simulation continues between poses. Orbit on empty paper to see their angles catch up every four frames. The walls follow the camera continuously. A transparent front pane keeps the objects in the room.
+Hover over a block or the sphere until the pointer appears. Drag to grab it at that point, scroll while holding to change its depth and release to throw. Drag empty space to orbit. [Rapier](src/box-physics.js) loads on the first visit and simulates at 120 fixed steps per second. The two blocks and sphere show a new rotation every three frames while the simulation continues between poses. Drag on empty paper to orbit smoothly while the solids hold their viewing angles between poses. A transparent front pane keeps the objects in the room.
 
 In the [Cornell box](http://127.0.0.1:5327/#cornell), only the tall block starts as ink on paper. Its unpainted surface follows it when you drag it. Turn off **Unpainted areas → Authored reserves** to paint the block. **Cornell box → Unpaint** lifts pigment across the room and **Left cut** removes both ink and paint from the left side. Press **R** to show the labels, which start hidden.
 
@@ -89,7 +89,7 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 
 | Input | Action |
 | --- | --- |
-| **1–9**, **Shift + 0** or **← / →** | Select a scene or move through the list. |
+| **1–8** or **← / →** | Select a scene or move through the list. |
 | Drag, right-drag, scroll | Orbit, pan, zoom. |
 | **[** / **]** | Orbit in 15° increments, within the scene limits. |
 | **0** or double-click | Reset the camera. |
@@ -106,15 +106,17 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 
 ## Watercolor and motion
 
-**Refresh on 24s** is on across the studio. At 24 fps the entire drawing gets fresh ink and pigment once per second, including the background and stationary props. **Redraw on camera** adds an exposure when the view changes. This is on by default for character studies and Cornell box. Turn off **Refresh on 24s** to redraw only on a camera change. A blink or hand gesture then carries the existing paint through the pose.
+In **Settings → Animation**, **Line redraw** defaults to every 4 frames and **Wash redraw** defaults to **Off**. At 24 fps that gives six new line drawings per second while the wash holds. **Watercolor → Paper on mesh** anchors the paper grain to painted surfaces by default. Each dropdown has an **Off** option to stop its timer. **Camera reink** defaults to **On fours** and **Camera rewash** defaults to **Off**. Each can refresh its layer when the view changes, even with the corresponding timed redraw off.
 
-**Slow physics** starts in **Rotation only** mode across all scenes. Position and liquid update continuously while rotation follows **Poses**, every two frames by default. Turn off **Rotation only** to hold position and liquid on that same beat. **Orbit & redraw** samples the camera every four frames by default in either mode.
+**Animation → Hold whole camera** is off by default, so orbit, pan and zoom move smoothly. Camera and object holds follow **Poses** independently of the ink and wash rhythms.
 
-When the sampled transform changes, the whole scene gets fresh ink and watercolor. **Slow physics** holds the viewing angle of marked objects between these samples. The pivot follows the camera in position and scale. **Animation → Lock position** pins the entire projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#smoker) and [free orbit](http://127.0.0.1:5327/?cards=0#smoker). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Blue Boss](http://127.0.0.1:5327/?cards=stutter#blue-boss).
+**Slow physics** starts in **Rotation only** mode across all scenes. Position and liquid update continuously while rotation follows **Poses**, every three frames by default. Hillside’s foliage and Tapedeck’s reels also follow **Poses**. Turn off **Rotation only** to hold position and liquid on that same beat.
 
-**Redraw offset ×** changes the shape of the pen strokes. The renderer measures distance along each stroke and adjusts two control points, keeping the ends pinned. Short marks have less freedom to move. Automatic contours bend across the local surface edge and settle at corners. The locations of the pen lifts change with the drawing.
+**Animation → Hold object views** starts on in every scene. With **Slow physics** enabled, marked objects hold their viewing angles between poses while the camera orbits smoothly. Their pivots follow the camera in position and scale. **Animation → Lock position** pins their projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#smoker) and [free orbit](http://127.0.0.1:5327/?cards=0#smoker). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Blue Boss](http://127.0.0.1:5327/?cards=stutter#blue-boss).
 
-With **Slow physics** off, **Animation** offers separate smoke and eye rates on supported characters. To control ink and wash timing independently, turn off both redraw switches as well. With both switches off and **Slow physics** on, ink and wash follow **Poses**.
+**Redraw offset ×** defaults to 6 and changes the shape of the pen strokes. The renderer measures distance along each stroke and adjusts two control points, keeping the ends pinned. Short marks have less freedom to move. Automatic contours bend across the local surface edge and settle at corners. The locations of the pen lifts change with the drawing.
+
+The line and wash timers run independently of **Poses** and **Slow physics**. With **Slow physics** off, **Animation** also offers separate smoke and eye rates on supported characters.
 
 | Mapping | Behavior |
 | --- | --- |
@@ -122,7 +124,7 @@ With **Slow physics** off, **Animation** offers separate smoke and eye rates on 
 | **Per pigment** | Each pigment samples a different part of the screen-space wash. Moving surfaces can refresh independently of the surrounding sheet. |
 | **Static wash** | A single fixed pigment field stays on the screen. The ink can still animate. |
 
-For motion-dependent pigment, switch off **Animation → Refresh on 24s** in the Cornell box and enable **Motion on 2s**. Drag one block. The block repaints on twos while the walls stay on 24s. When the block settles, it holds its last wash until the next full repaint.
+For motion-dependent pigment in the Cornell box, select **Animation → Wash redraw → 24 frames** and enable **Repaint moving objects**. Drag one block. The block repaints on twos while the walls stay on 24s. When the block settles, it holds its last wash until the next full repaint.
 
 **Watercolor → Brush** defaults to **Broad flat brush** for wide square-ended pulls. Choose **Granulated wash** for irregular wet pools, **Soft filbert** for fine downward strokes or **Dry bristle** for broken marks. **Brush size** scales the pattern. **Pooling** adjusts pigment buildup. **Underpainting** shifts the first deposit, **Ink offset** moves the wash relative to the pen and **Overpaint** lets color bleed past the drawing.
 
@@ -130,24 +132,33 @@ With **Soft filbert** and **On mesh**, the first wash pools across each piece of
 
 In **Ink**, **Line width** controls silhouettes and modeled strokes together. The renderer combines depth edges and authored strokes before applying the pen, so an accent on a silhouette receives one deposit. **Pigment tint** picks up local color. Only geometry determines the silhouette, so changes in light and pigment cannot add outlines. Filled shapes such as pupils and glints stay intact through a pen lift. Where two paper reserves overlap, the painter can set `seamInk` on each material. The pen follows the higher of those two pressures.
 
-**Mesh irregularity** bends the surface, **Scribble** adds a second pen pass and **Pen lifts** breaks the line. **View-aware ink** changes the pressure of selected strokes as the head turns. Character and environment lighting have separate shadow and highlight controls.
+**Ink → Scribble** controls how far the line wanders and the strength of a second pen pass. **Scribble scale** sets the length of the bends across all scenes. At 1.8×, the default, each bend spans 80% more of the drawing than at 1×. Lower it for tight wiggles or raise it for longer arcs. Line width, roughness and pen lifts keep their own scale.
+
+**Mesh irregularity** bends the surface and **Pen lifts** breaks the line. **View-aware ink** changes the pressure of selected strokes as the head turns. Character and environment lighting have separate shadow and highlight controls.
 
 ## Leave paper exposed
 
-**Cut paint & ink** removes both the surface and its linework. Zoom out in [Smoker](http://127.0.0.1:5327/#smoker) to see the three portraits floating above the paper. The cut has four modes.
+**Cut paint & ink** removes both the surface and its linework. In [Smoker](http://127.0.0.1:5327/#smoker), turn on **Side portraits** and zoom out to see all three portraits floating above the paper.
 
 | Space | Result |
 | --- | --- |
 | World | The plane stays in the scene as the camera moves. This is the default for Smoker. |
 | Object | Each prop or character carries the plane with it from its starting pose. The character's skin, clothes and separate ink share one frame at the root of the rig. |
 | Screen | The cut stays on the page while the camera moves. |
+| Frame | **Padding** leaves the same margin on all four sides. A value of 0.015 reserves 1.5% of the shorter screen dimension on each side. |
 | Off | All surfaces and strokes can draw. The other paint reserves still apply. |
 
 **Height** is measured up from the bottom of the starting composition in frame heights. At 0.5 the plane crosses the center. Negative values expose more of the lower body. **Angle** rotates the edge and **Depth tilt** tips the 3D plane. **Rough edge** changes the texture of the cut. In Smoker, **Shaped edge** follows the sleeve and shoulder. Turn it off and set roughness to zero for a straight edge. Isolated models are complete by default. Enable **Clip model views** to inspect a cut on one pose. Topology always shows the complete surface.
 
 The [cut frame](src/cut-frames.js) drives clipping of the color, hand-drawn marks and shadow casters before depth testing. A small stencil suppresses automatic ink along the new boundary. **Paper edge → World cut** is a separate paint-only effect that leaves the drawing visible.
 
-In **Paper edge → Vignette**, compare **Paper only** with **By surface**. The latter gives each piece a projected anchor, a delay and a wetting rate. Patches creep across the surface as it moves through the frame. **Follow surfaces** blends the two approaches, **Patch size** changes the scale and **Keep ink at edges** preserves the drawing. Enable **Sync across scenes** to carry edge settings into each subsequent study. Try [Blue Boss](http://127.0.0.1:5327/?edge=0.28#blue-boss) and [Smoker](http://127.0.0.1:5327/?edge=0.28#smoker) with the same vignette.
+In **Paper edge → Vignette**, compare **Paper only** with **By surface**. The latter gives each piece a projected anchor, a delay and a wetting rate. Patches creep across the surface as it moves through the frame. **Follow surfaces** blends the two approaches and **Patch size** changes the scale.
+
+With **Keep ink at edges** enabled, **Outline inset** sets where the pen fades. Set it below **Unpainted area** to let the lines extend past the wash, or above it to fade them sooner. Zero keeps the ink up to the cut. Turn off **Keep ink at edges** to fade both together.
+
+Scenes start without a border. When you change scenes, the watercolor retreats to the center first, leaving the ink drawing on paper for a beat before the ink disappears too. The new drawing opens out from the center and the wash follows. The wipe takes about 0.6 seconds, plus any time needed to load a new scene. Reduced motion skips the wipe.
+
+Hillside, Night Room and Neon share their edge controls. **Sync across scenes** extends those edits to other studies as you switch scenes.
 
 **Unpainted areas** can reserve an entire material region or up to 32 spots. Turn on **Lift paint** and click the model. The [picker](src/reserve.js) follows the refracted camera ray back to the surface. A mark on shared geometry follows the corresponding part of every pose. Turn on **World space** before placing a mark to keep it fixed in the scene. **Reset scene** restores the current study's defaults. Reloading clears edits.
 

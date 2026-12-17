@@ -2,12 +2,13 @@ import * as T from 'three'
 import {group,box,cyl,wire,line,ink,paint,ring,text,screw,batchHardware} from './drawing-kit.js'
 import {glazeColor} from './paint.js'
 import {televisionLight} from './nightroom-light.js'
+import {city} from './nightroom-city.js'
 
 export const scale=.00155,paper='#1f1d21',shadowZoom=1.62
 export const lighting=[-156,31,'#343752','#ffe5b1',.76,.55,.11]
 export const style={cast:.52,grain:.51,wet:.5,backwash:.39,brush:'flat',brushSize:1.34,
-  rough:.95,scrawl:.74,warp:.52,nib:.79,density:.97,inkTint:.77,breaks:.124,
-  bleed:.64,underwash:.68,registration:.49,pen:'#18131a',paperPickup:.17}
+  rough:.95,scrawl:1.17,warp:.52,nib:.84,density:.97,inkTint:.77,breaks:.124,
+  bleed:.64,underwash:.68,registration:.49,pen:'#18131a',paperPickup:.21}
 
 const {sin,cos,PI}=Math
 const f=920
@@ -27,12 +28,14 @@ const black=shade('#22212a','#17171a','#242225',0,'#201f21',1)
 const metal=shade('#606975','#27232a','#edcc95',.62)
 const pine=shade('#745446','#302c31','#efa66f',0,'#242226',0.42)
 const maple=shade('#524042','#342e2f','#f7c495')
-const linen=shade('#898a75','#373438','#e9edc0')
+const linen=shade('#898a75','#373438','#d9d5ac')
 const moss=shade('#506352','#25212c','#8cb694')
 const paperStack=shade('#8a8ba0','#292431','#ffe4c2')
 const blue=shade('#50668c','#24212b','#e4dab0',0,'#242226',0.24)
 const gray=shade('#53627c','#29242b','#6d6461',0,'#242226',0.44)
 const rust=shade('#863c3a','#37242b','#e87f55')
+const mapLight={screen:'#d7d1a8',sky:'#4d6f9a',shade:'#354e6f'}
+const windowBlue={sky:'#4568a1',shade:'#242225'}
 const volumes=[moss,blue,ash,pine,rust,paperStack,charcoal,metal]
 
 const lift=(p,m,x,y,z,r,h,b=r)=>{const body=cyl(p,m,x,y,z,r,h,28,b);body.rotation.x=-PI/2;return body}
@@ -69,131 +72,10 @@ function seed(n){
   return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296)
 }
 
-// Blocks beyond the apartment. Each storey has the same rise across
-// the entire skyline. The two intersecting streets leave the spire clear.
-function city(scene,animate){
-  const sky=surface(scene,emit('#2f4587'),72,40,(u,v)=>{
-    const a=(u-.5)*PI
-    return [4840*sin(a),v*4450-1320,-4840*cos(a)]
-  })
-  const attr=sky.geometry.attributes.position
-  const weights=Float32Array.from({length:attr.count},(_,i)=>.64*Math.exp(-Math.pow((attr.getY(i)-145-37*sin(attr.getX(i)/238))/420,2)))
-  sky.geometry.setAttribute('undertone',new T.BufferAttribute(weights,1))
-  glazeColor(sky,'#69649d')
-  const rand=seed(72),city=group(scene),beacons=group(scene)
-  const office=paint('#292733',{region:'light',spec:0,seamInk:.42,wash:'#292932'})
-  const light=['#e9ffcb','#abfc88','#ffff91','#ffc848','#ffe49e','#ffaf53','#fffcec'].map(emit)
-  const flash=emit('#ff3020'),pulse=emit('#fff6be')
-  const ground=-326,rise=11.6
-  function tower(x,z,w,d,levels,hue=2,feature=''){
-    const h=levels*rise
-    const roof=ground+h
-    const t=group(city,x,roof,z)
-    box(t,office,0,-h/2,-d/2,w,h,d)
-    box(t,office,w*.21,3,-d*.39,w*.32,6,d*.51)
-    const tall=feature==='green',hotel=feature==='hotel'
-    const amber=z>-800
-    draw(t,[[-w*.5,-86,1],[-w*.5,.7,1],[-w*.26,1,1],[w*.5,.7,1],[w*.5,-105,1]],1.14,dark)
-    if(hotel||tall||!amber&&sin(x)>.24){
-      const glass=ink(tall?'#8cc477':'#c4ced0')
-      draw(t,[[-w*.5+2,-65,1],[-w*.5+1,0,1],[-w*.14,-.3,1]],1.25,glass)
-      draw(t,[[w*.48,-6,1],[w*.48,-29,1],[w*.48,-82,1]],1.15,glass)
-      if(!tall)for(let k=0;k<3;k++){
-        draw(t,[[-w*.38+k*4,-3,2],[-w*.39+k*4,-26,2],[-w*.38+k*4,-38+8*k,2]],1.32,glass)
-      }
-    }
-    if(rand()<.5||hotel){
-      lift(t,office,-w*.22,10,-d*.3,1,20)
-      draw(t,[[-w*.23,2,-d*.3],[-w*.22,21,-d*.3]],.7)
-    }
-    // Strips of glass sit between the piers, on the end walls as
-    // well as the street elevations.
-    if(tall){
-      for(const u of [-.34,-.14,.06,.32]){
-        box(t,office,u*w,-h/2,1,5,h,3)
-        draw(t,[[u*w,0,3.1],[u*w+.9,-144,3.1],[u*w,-360,3.1]],.85)
-      }
-      for(let j=0;j<28;j++){
-        const y=-rise*j-6
-        box(t,j%6===1?light[2]:light[0],-.38*w,y,2,23+6*sin(j*2.3),3.8,1.5)
-        if(j<14||j%5===2)box(t,light[1],.29*w,y+2,2,22+7*cos(j*.4),3.9,1.5)
-        if(j%3===1)draw(t,[[-w*.43,y+1,4],[-w*.36,y+1.4,4],[-w*.33,y+1,4]],1.84,glint)
-        if(j%3===0&&j<10)box(t,light[6],.02*w,y-2,2,22,4.5,2)
-      }
-    }
-    for(let i=0;i<levels;i++){
-      const y=-(6+i*rise)
-      if(roof+y<-139)break
-      if(hotel&&i<6){
-        box(t,light[6],-13,y,2,32-i*2,4.8,2)
-        box(t,light[5],16,y-4,2,16,4.6,2)
-        draw(t,[[-30,y+1,3],[-19,y+1.6,3],[-5,y-.8,3]],1.8,glint)
-        continue
-      }
-      if(amber&&i%3===1){
-        for(let k=0;k<3;k++){
-          const x=(k-1)*w*.285
-          if(cos(x*.3+i)>-.47)box(t,light[k===1?5:3],x,y+cos(k*4),2,11+4*sin(i+k),4.3,2)
-        }
-      }
-      for(let j=0;j<Math.floor(w/10.8);j++){
-        if(rand()<(tall?.36:.68)&&!(tall&&j%4===0))continue
-        const u=w*(.5-(j+.55)/Math.floor(w/10.8))
-        const colour=light[rand()<.095?6:hue+(rand()<.45?1:0)]
-        const window=box(t,colour,u,y+rand()-.5,.6,rand()*5+5.1,3.15+rand()*2,1.6)
-        window.rotation.z=(rand()-.5)*.17
-        if(tall&&i>=14&&u>0)window.scale.x=.52
-      }
-      for(const s of [-1,1])for(let j=7;j<d-4;j+=12){
-        if(rand()>.28)continue
-        box(t,light[hue],s*w/2,y,-j,1.7,3,6)
-      }
-    }
-    if(tall||hotel||rand()<(amber?.13:.52)){
-      for(const bias of tall?[-.46,-.14,.46]:[-.37,.35]){
-        const u=bias*w
-        lift(t,office,u,3,-3,1.7,7)
-        const lamp=cyl(beacons,flash,x+u,roof+7,z-3,tall?6.1:4.55,4,10)
-        cyl(lamp,pulse,0,.58,2.1,tall?2.65:2.05,1.3,9)
-      }
-    }
-  }
-  for(let x=-1530;x<1510;){
-    const w=51+rand()*61
-    tower(x+w/2,-1910-rand()*160,w,w*.85,35+Math.floor(rand()*8),rand()<.5?4:2)
-    x+=w+9
-  }
-  for(const [x,w,levels,kind] of [[-555,64,34],[-463,52,36],[-401,43,37],[-191,77,40,'hotel'],
-    [-101,42,39],[-31,58,37],[53,67,39],[336,78,35],[476,113,39],[630,86,36]]){
-    tower(x,-1240,w,57,levels,2,kind)
-  }
-  tower(155,-919,151,109,50,0,'green')
-  for(let x=-950;x<870;){
-    const w=42+rand()*74
-    const storeys=26+Math.floor(rand()*7)
-    tower(x+w/2,-642-rand()*137,w,68,Math.abs(x+w/2-132)<69?22:storeys,3)
-    x+=w+14+rand()*9
-  }
-  const spire=group(city,-304,38,-978)
-  box(spire,office,0,-182,0,38,364,34)
-  lift(spire,light[3],0,41,0,1.2,84,9)
-  lift(spire,light[6],0,34,0,5,36)
-  for(const y of [14,24,51])lift(spire,light[6],0,y,0,7,3.8)
-  draw(spire,[[1,13,9],[1,24,7],[.7,58,5],[0,85,2]],1.6,glint)
-  lift(spire,flash,0,88,0,.4,18,2)
-  batchHardware(city)
-  batchHardware(beacons)
-  const lamps=beacons.children.find(m=>m.material===flash)
-  lamps.userData.pigment=flash.userData.pigment.slice()
-  animate.push(t=>{
-    lamps.userData.pigment[0]=.48+.52*Math.pow(.5+.5*cos(t*4.7),2)
-  })
-}
-
 function drape(scene,left,animate){
   const curtain=group(scene)
   const cloth=paint(left?'#353039':'#38313a',{region:'set',shadow:left?'#29232e':'#282227',spec:0,wash:'#292629',washStrength:.44})
-  const top=left?[-317,-158,350]:[190,288,350]
+  const top=left?[-317,-158,367]:[190,288,366]
   const waist=left?[-289,-252,193]:[244,283,164]
   const hem=left?[-302,-222,-150]:[186,281,-150]
   function clothPoint(u,v){
@@ -233,9 +115,12 @@ function drape(scene,left,animate){
   if(left){
     const drape=curtain.children.find(o=>o.material===cloth)
     const p=drape.geometry.attributes.position
-    const amount=Float32Array.from({length:p.count},(_,i)=>1-T.MathUtils.smoothstep(p.getY(i),-40,176))
+    const amount=Float32Array.from({length:p.count},(_,i)=>{
+      const x=p.getX(i),y=p.getY(i)
+      return .79*(1-T.MathUtils.smoothstep(y+.12*x+2*sin(x*.19),82,88))
+    })
     drape.geometry.setAttribute('undertone',new T.BufferAttribute(amount,1))
-    glazeColor(drape,'#7689ae')
+    glazeColor(drape,'#8b9ec1')
   }
   animate.push(t=>{
     for(const {p,origin,g,ink} of sections){
@@ -255,8 +140,9 @@ function drape(scene,left,animate){
 function shell(scene,room,animate){
   const set=group(scene)
   const wall=paint('#292630',{region:'set',wash:'#262424',spec:0})
-  const wood=shade('#534d49','#4b4440','#795746',0,'#514a46',.72)
-  box(set,wall,0,457,-14,697,154,28)
+  const shadow=paint('#242324',{region:'set',wash:'#201f21',spec:0,ink:false})
+  const wood=shade('#534d49','#4b4440',{sky:'#504845',shade:'#413c38'},0,'#514a46',.72)
+  box(set,wall,0,457,-14,697,172,28)
   panel(set,wood,0,-113,-16,693,153,31)
   box(set,black,0,-32,8,659,9,26)
   draw(set,[[-310,-36,21],[-151,-34.8,21],[194,-35,21],[303,-35,21]],.64,silver)
@@ -276,39 +162,49 @@ function shell(scene,room,animate){
     }
   }
   for(let i=0;i<3;i++){
-    const layer=box(set,i===0?wall:charcoal,-13,363-i*9,37,601,11,47)
+    const layer=box(set,i===0?wall:charcoal,-13,374-i*9,37,601,11,47)
     if(i===2)draw(layer,[[-294,-5,24],[-121,-4.6,24],[77,-5.2,24],[213,-5,24],[298,-5,24]],.83,blueSteel)
   }
+  // Slender channel of the sliding windows, with a dry reflected edge.
+  box(set,wall,0,368,-4,650,32,23)
+  box(set,ash,0,354,-4,625,5,18)
+  draw(set,[[-287,351,6],[-175,351,6],[-66,351.4,6],[86,351,6],[289,351,6]],.8)
+  draw(set,[[-146,353.1,6],[-97,353,6],[-25,353.6,6],[67,353,6],[160,353,6]],.64,blueSteel)
   for(const x of [-296,-259,-221,-184,-159,196,227,252,278]){
-    ring(set,black,x,337,31,7,1.84,14)
-    draw(set,[[x-7,339,33],[x-6,344,33],[x-2,345,33]],.64,silver,true)
+    ring(set,black,x,349,31,7,1.84,14)
+    draw(set,[[x-7,351,33],[x-6,356,33],[x-2,357,33]],.64,silver,true)
   }
   box(set,charcoal,293,144,41,28,849,96)
   box(set,wall,354,123,-10,75,750,22)
-  box(set,wall,353,77,5,45,673,19)
-  panel(set,shade('#456493','#354d68','#d9deba'),-326,107,225,11,594,450,8)
-  const rightWall=panel(scene,shade('#5574a4','#354f7f'),380,107,503,14,594,1020,6)
-  const p=rightWall.geometry.attributes.position
-  const exposure=Float32Array.from({length:p.count},(_,i)=>{
-    const h=p.getY(i)+107
-    return Math.max(1-T.MathUtils.smoothstep(h,-21,-5),T.MathUtils.smoothstep(h+sin(p.getZ(i)*.05),95,99))
-  })
-  rightWall.geometry.setAttribute('undertone',new T.BufferAttribute(exposure,1))
-  glazeColor(rightWall,'#201e21')
+  box(set,wall,323,77,6,47,673,19)
+  box(set,wall,348,137,-6,35,635,36)
+  panel(room,shade('#456493','#354d68',mapLight),-326,107,182,11,594,364,8)
+  // Vary the spacing across a single plaster face. A denser grid at the
+  // height of the articulated lamp keeps its long cast shadow connected.
+  const spacing=(segments)=>{
+    const out=[segments[0][0]]
+    for(const [a,b,n] of segments)for(let i=1;i<=n;i++)out.push(a+(b-a)*i/n)
+    return out
+  }
+  const rows=spacing([[-190,-110,10],[-110,144,91],[144,404,22]])
+  const columns=spacing([[-7,317,47],[317,756,157],[756,1013,22]])
+  surface(room,shade('#5574a4','#354f7f',windowBlue),columns.length-1,rows.length-1,
+    (u,v)=>[373,rows[Math.round((1-v)*(rows.length-1))],columns[Math.round(u*(columns.length-1))]])
   box(set,black,10,436,492,856,68,1040)
   // The worktop cuts the cool light below the wall cabinets.
   box(set,charcoal,362,-90,317,19,162,236)
   // Return wall carrying a ceiling track and a heavy curtain, tied back
   // where the entrance opens into the sitting area.
-  box(set,wall,-327,111,475,66,578,27)
-  box(set,charcoal,-246,395,451,176,14,32)
-  surface(set,wall,43,37,(u,v)=>{
-    const y=392-v*566
-    const edge=-143-174*sin(1.97*v)
-    return [T.MathUtils.lerp(-333,edge,u),y,450+8*cos(12*PI*u+3*v)]
+  box(set,shadow,-381,111,438,95,578,27)
+  box(set,shadow,-355,85,389,68,540,45)
+  box(set,charcoal,-241,395,422,223,14,32)
+  surface(set,shadow,43,37,(u,v)=>{
+    const y=392-v*397
+    const edge=-168-124*v+1.8*sin(15*v)
+    return [T.MathUtils.lerp(-353,edge,u),y,427+4*cos(12*PI*u+3*v)-6*T.MathUtils.smoothstep(v,.935,1)]
   })
-  const floor=shade('#6178a2','#36343c')
-  panel(set,floor,0,-184,503,755,11,1020,20)
+  const floor=shade('#6178a2','#36343c',{sky:'#637ba3',shade:'#2c2b31'})
+  panel(room,floor,0,-184,503,755,11,1020,9)
   for(let x=-350;x<363;x+=24){
     draw(set,[[x,-178,1],[x+.24,-178,380],[x,-178,1006]],.43)
     for(let z=31+(x*117+9200)%174;z<985;z+=179)draw(set,[[x,-178,z],[x+24,-178,z]],.38)
@@ -318,13 +214,17 @@ function shell(scene,room,animate){
       draw(set,[[x,-178,z],[x+.3,-178,z+17],[x-.5,-178,z+31],[x+.6,-178,z+46]],.32,blueSteel)
     }
   }
-  panel(set,black,64,-177,352,392,2,338)
+  const rug=shade('#31313d','#1f1e23',{sky:'#2d2b34',shade:'#242224'})
+  panel(room,rug,64,-177,352,392,2,338)
+  for(let x=-120;x<260;x+=22){
+    draw(set,[[x,-175.7,184],[x+.7,-175.7,288],[x-.8,-175.7,405],[x,-175.7,518]],.32,ink('#4d4d60'))
+  }
   for(const x of [-318,350])box(set,charcoal,x,-166,276,6,23,550)
-  box(set,wall,-342,90,726,44,751,558)
+  box(set,shadow,-352,90,726,44,751,558)
   for(const z of [531,698,863]){
-    box(set,charcoal,-319,32,z,4,399,160,1)
-    draw(set,[[-315,-163,z-80],[-315,204,z-80],[-315,230,z-80],[-315,230,z+78]],.93)
-    const rail=box(set,black,-316,1,z+60,5,48,9,2)
+    box(set,shadow,-329,32,z,4,399,160,1)
+    draw(set,[[-326,-163,z-80],[-326,204,z-80],[-326,230,z-80],[-326,230,z+78]],.42,ink('#242224'))
+    const rail=box(set,black,-325,1,z+60,5,48,9,2)
     draw(rail,[[2.6,-23,-2],[2.8,-17,-4],[2.4,22,-4]],.73,blueSteel)
   }
   const socket=group(set,372,-98,541)
@@ -346,16 +246,21 @@ function shell(scene,room,animate){
   box(set,charcoal,95,-167,996,540,20,11)
   box(set,wall,-354,121,50,61,700,27)
   box(set,wall,-377,-183,423,32,11,876)
-  box(set,wall,-297,416,526,227,40,774)
+  box(set,wall,-309,416,526,227,40,774)
   // The indoor air conditioner above the map.
-  box(set,charcoal,-280,345,96,66,86,168,5)
-  box(set,shade('#435984','#2d4275'),-279,300,96,55,8,151)
-  for(let i=0;i<4;i++)box(set,black,-249,318+3*i,108,6,2,118)
-  draw(set,[[-304,323,181],[-304,386,181],[-252,386,181],[-252,300,181],[-304,300,181],[-304,323,181]],.7)
-  draw(set,[[-302,302,181],[-302,309,181],[-295,309,181],[-295,302,181]],.7)
-  draw(set,[[-247,310,54],[-247,331,54],[-247,332,155],[-247,310,155],[-247,310,54]],.94)
-  for(let j=0;j<5;j++)draw(set,[[-246,313,69+j*19],[-246,328,69+j*19]],.57)
-  for(let n=0;n<3;n++)draw(set,[[-245,313+n*4,39],[-245,313+n*4,173]],.59,silver)
+  const ac=group(set,1,37,-47)
+  box(ac,charcoal,-280,345,96,66,86,168,5)
+  box(ac,shade('#435984','#2d4275'),-279,300,96,55,8,151)
+  for(let i=0;i<4;i++)box(ac,black,-249,318+3*i,108,6,2,118)
+  draw(ac,[[-304,323,181],[-304,386,181],[-252,386,181],[-252,300,181],[-304,300,181],[-304,323,181]],.7)
+  draw(ac,[[-302,302,181],[-302,309,181],[-295,309,181],[-295,302,181]],.7)
+  draw(ac,[[-247,310,54],[-247,331,54],[-247,332,155],[-247,310,155],[-247,310,54]],.94)
+  for(let j=0;j<5;j++)draw(ac,[[-246,313,69+j*19],[-246,328,69+j*19]],.57)
+  for(let n=0;n<3;n++)draw(ac,[[-245,313+n*4,39],[-245,313+n*4,173]],.49,blueSteel)
+  draw(ac,[[-302,307,181],[-302,356,181],[-299,381,181],[-285,383,181]],.55,blueSteel)
+  draw(ac,[[-278,301,181],[-279,336,181],[-278,387,181]],.54)
+  draw(ac,[[-249,301,173],[-246,301,171],[-246,302,44],[-249,304,18]],.75)
+  draw(ac,[[-245,308,161],[-245,310,125],[-246,310,54]],.9)
   for(const part of [...set.children]){
     if(part.material?.userData.region!=='set'&&receivers.has(part.material))room.add(part)
   }
@@ -366,14 +271,15 @@ function shell(scene,room,animate){
 
 // Bentwood case, convex phosphor screen and two stacked channel selectors.
 function tv(scene,set,animate){
-  const cabinet=shade('#645750','#3f3c41','#6b453a')
-  const stand=group(set,184,-93,134)
-  const bin=group(set,107,-178,65)
+  const cabinet=shade('#645750','#3f3c41',{screen:'#90745b',sky:'#535257',shade:'#3b3737'})
+  const stand=group(set,190,-94,129)
+  const bin=group(set,131,-178,30)
   lift(bin,charcoal,0,27,0,19,55,14)
-  lift(bin,rust,0,54,0,20,3)
+  lift(bin,rust,0,54,0,20,2)
   ellipse(bin,0,56,0,20,20,dark,.93)
   ellipse(bin,0,46,0,18,18,rust,.75)
-  stand.rotation.y=-.495
+  draw(bin,[[-18,50,2],[-16,36,4],[-13,14,6]],.66,bronze)
+  stand.rotation.y=-.65
   box(stand,cabinet,0,-3,-48,127,8,105,1.4)
   box(stand,charcoal,0,-82,-46,118,6,76)
   box(stand,charcoal,0,-77,-49,123,7,98)
@@ -395,19 +301,29 @@ function tv(scene,set,animate){
     draw(stand,[[10+j*6,-25,0],[13+j*6,-25.4,0]],.48,silver)
   }
   for(let i=0;i<3;i++)cyl(stand,metal,16+i*10,-19,-3,2,3)
-  const rand=seed(53)
+  for(const z of [-1,1]){
+    draw(stand,[[-54,-9,z],[-53,-24,z],[-52.7,-32,z]],.73,bronze)
+    draw(stand,[[53,-9,z],[12,-9,z],[-51,-9,z]],.45,blueSteel)
+  }
+  draw(stand,[[2,-26,-1],[8,-26,-1],[10,-25,-1],[16,-25,-1]],.62,bronze)
+  draw(stand,[[-53,-36,1],[-12,-36.2,1],[24,-36,1],[54,-36,1]],.58,bronze)
+  draw(stand,[[61,0,3],[61.5,0,-50],[62,0,-80]],.75,silver)
+  const rand=seed(53),cases=[ash,pine,gray,charcoal,rust,moss,maple]
   for(let j=0;j<17;j++){
     const h=25+rand()*11
-    const book=box(stand,volumes[j%7],-50+j*6.1,-73+h/2,-20-rand()*6,4.8,h,38,.6)
+    const book=box(stand,cases[j%cases.length],-50+j*6.1,-73+h/2,-20-rand()*6,4.8,h,38,.6)
     book.rotation.z=.13*sin(j)-.18
     draw(book,[[-1.7,-h*.37,19.2],[-2,h*.48,19.2]],.57)
-    if(j%4===1)draw(book,[[1.8,-h*.31,19.3],[1.8,h*.45,19.3]],.46,bronze)
+    if(j%3!==1)draw(book,[[1.8,-h*.31,19.3],[1.8,h*.45,19.3]],.46,bronze)
   }
   draw(stand,[[-63,1.5,3],[4,1.9,3],[65,1.4,3]],1.11,light)
+  draw(stand,[[-64,-1,4.8],[-45,-1,4.85],[22,-1.3,4.8],[62,-1.1,4.8]],.62,bronze)
+  draw(stand,[[62,-5,4],[62,-48,4],[62,-76,4]],.53,silver)
+  draw(stand,[[60,-5,3],[60.6,-39,3.3],[60,-68,3]],.7,bronze)
   const tube=group(scene)
   tube.rotation.copy(stand.rotation)
   tube.position.copy(stand.position).add(V(0,52,3).applyQuaternion(stand.quaternion))
-  const amber=emit('#e5ab7c'),beech=emit('#f9c698')
+  const amber=emit('#e3a178'),beech=emit('#f1b688')
   box(tube,shade('#6e5e55','#504b47'),0,-1,-52,114,100,104,6)
   box(tube,amber,0,-1,-1,114,100,8,3.4)
   draw(tube,[[56,-48,-1],[56,48,-1],[56,48,-100],[56,-47,-100],[56,-47,-2]],.99,silver)
@@ -434,9 +350,11 @@ function tv(scene,set,animate){
   for(const [y,a] of [[30,.37],[9,-.61]]){
     cyl(tube,black,43,y,6,9.7,4)
     cyl(tube,amber,43,y,8,8.3,3,25)
-    draw(tube,[[43-7*sin(a),y-7*cos(a),15],[43+7*sin(a),y+7*cos(a),15]],.77,dark)
     ring(tube,dark,43,y,10,7.6,.55)
-    box(tube,beech,43,y,12,4,15,4,1).rotation.z=a
+    const grip=box(tube,beech,43,y,12,4.6,16,3,.84)
+    grip.rotation.z=-a
+    draw(grip,[[-2,-7,1.7],[-2.2,6,1.7],[-1.6,8,1.7],[1.8,8,1.7],[2,6,1.7],[2,-7,1.7]],.54)
+    draw(grip,[[-1.2,6,1.82],[-1.2,-6,1.82]],.53,light)
     for(let i=0;i<9;i++){
       const t=i*.52
       draw(tube,[[43+8.6*cos(t),y+8.6*sin(t),8],[43+10*cos(t),y+10*sin(t),8]],.46)
@@ -449,16 +367,37 @@ function tv(scene,set,animate){
   for(const [x,y,z,w,h] of [[0,-1,4,112,98],[43,-1,6,19,91],[43,-23,8,15,39],[-9,0,5,83,87]]){
     draw(tube,[[x-w/2,y-h/2,z],[x-w/2,y+h/2,z],[x+w/2,y+h/2,z],[x+w/2,y-h/2,z],[x-w/2,y-h/2,z]],.64)
   }
+  draw(tube,[[-54,45,5],[-48,43,5],[-44,41,5],[-38,38,6]],.79)
+  draw(tube,[[-54,45.5,5],[11,45.2,5],[32,45.5,5],[53,45,6]],.92,light)
+  draw(tube,[[-52,36,5],[-52.5,9,5],[-52,-19,5],[-52,-41,5]],.67,light)
+  draw(tube,[[-54,-46,5],[-46,-45.9,5],[-2,-46.3,5],[31,-46.1,5]],.73,light)
   for(const sign of [-1,1]){
-    const end=[5+sign*40,95,-36]
+    const end=[5+sign*40,92,-36]
     wire(tube,metal,[[4+sign*10,47,-36],end],1.25)
-    draw(tube,[[4+sign*10,47,-34],[end[0],end[1],-34]],.41,silver)
+    draw(tube,[[4+sign*10,47,-34],[end[0],end[1],-34]],.41,bronze)
     cyl(tube,black,...end,1.8,3)
   }
   batchHardware(tube)
+  // Scatter just past the convex tube, with depth testing against the
+  // bezel and any passing foreground objects. Light follows the old CRT.
+  const size=64,data=new Uint8Array(size*size*4)
+  for(let i=0;i<size*size;i++){
+    const x=Math.abs((i%size+.5)/size-.5),y=Math.abs((Math.floor(i/size)+.5)/size-.5)
+    const d=(x**6+y**6)**(1/6)
+    const scatter=Math.max(0,d-.20)
+    data.set([255,255,255,255*Math.exp(-scatter*scatter*91)],4*i)
+  }
+  const map=new T.DataTexture(data,size,size)
+  map.minFilter=map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  const phosphor=new T.MeshBasicMaterial({map,color:0xffb367,transparent:true,depthWrite:false,blending:T.AdditiveBlending})
+  const scatter=new T.Mesh(new T.PlaneGeometry(173,174,10,10),phosphor)
+  scatter.position.set(-9,-1,12.1)
+  tube.add(scatter)
   const white=tube.children.find(m=>m.material===screen.material)
   white.userData.pigment=white.material.userData.pigment.slice()
   animate.push((t,level)=>{
+    phosphor.opacity=.17*level*level
     white.userData.pigment[1]=.79+.27*level
     white.userData.pigment[2]=.65+.37*level
   })
@@ -466,16 +405,23 @@ function tv(scene,set,animate){
 }
 
 function sofa(room){
-  const seat=group(room,-232,0,260)
-  seat.rotation.y=-.03
+  const seat=group(room,-239,0,249)
+  seat.rotation.y=-.143
   const cushion=(p,x,y,z,w,h,d,mat=linen,r=2.7)=>{
     const s=group(p,x,y,z)
     const g=new T.SphereGeometry(1,40,24)
     const a=g.attributes.position
     function bulge(n){return Math.sign(n)*Math.pow(Math.abs(n),1/r)}
+    // The cut panels gather along the seam, especially at each corner.
+    function fabric(u,v,t,lift=0){
+      const gather=sin(t*15+u*5)*cos(v*11+t*3)
+      return [(w*.5+lift)*u+.9*sin(7*t)+.61*gather*u,
+              (h*.5+lift)*v+.76*cos(6*t+u*3)+.58*gather*v,
+              (d*.5+lift)*t+.44*sin(u*13+v*5)*t]
+    }
     for(let i=0;i<a.count;i++){
       const [u,v,t]=[a.getX(i),a.getY(i),a.getZ(i)].map(bulge)
-      a.setXYZ(i,w*.5*u+.9*sin(7*t),h*.5*v+.76*cos(6*t+u*3),d*.5*t)
+      a.setXYZ(i,...fabric(u,v,t))
     }
     g.computeVertexNormals()
     s.add(new T.Mesh(g,mat))
@@ -484,9 +430,10 @@ function sofa(room){
     s.welt=(pts,size=.7,ink=dark)=>{
       const arc=new T.CatmullRomCurve3(pts.map(([u,v,t])=>V(u,v,t)))
       const seam=arc.getPoints(pts.length*4).map(({x,y,z})=>{
-        const scale=(Math.abs(x)**r+Math.abs(y)**r+Math.abs(z)**r)**(-1/r)
+        const power=2*r
+        const scale=(Math.abs(x)**power+Math.abs(y)**power+Math.abs(z)**power)**(-1/power)
         const u=x*scale,v=y*scale,t=z*scale
-        return [(w*.5+.44)*u+.9*sin(7*t),(h*.5+.44)*v+.76*cos(6*t+u*3),(d*.5+.44)*t]
+        return fabric(u,v,t,.37)
       })
       draw(s,seam,size,ink)
     }
@@ -503,17 +450,21 @@ function sofa(room){
   panel(seat,charcoal,-55,-74,0,35,98,322)
   for(let j=0;j<3;j++){
     const z=-99+j*99
-    const back=cushion(seat,-53,-49,z,55,81,105,linen,3.03)
-    back.rotation.z=.193
+    const back=cushion(seat,-53,-48,z,59,84,107,linen,2.15)
+    back.rotation.z=.27
     back.rotation.y=.04*sin(j)
-    back.welt([[-.1,1,.97],[.65,1,.95],[1,.67,.92],[1,.1,.9],[1,-.7,.92],[.8,-1,.88]],.86)
+    back.welt([[-.1,1,.97],[.65,1,.95],[1,.67,.92],[1,.13,.9],[1,-.26,.91],[1,-.72,.93],[.8,-1,.88]],.66)
     back.welt([[.03,1,-.99],[.13,1,.1],[.05,1,.95]],.66)
     back.welt([[1,-.84,-.78],[1,-.77,-.61],[1,-.71,.18],[1,-.67,.67],[1,-.82,.74]],.94)
     back.welt([[1,-.61,-.63],[1,-.75,-.62],[1,-.95,-.68]],.6)
-    const pad=cushion(seat,10,-98,z,134,36,104,linen,3.24)
+    back.welt([[.96,-.64,.77],[1,-.42,.86],[.96,-.36,.84]],.62)
+    if(j===0)back.welt([[.72,.94,-.92],[.96,.83,-.93],[1,.2,-.92],[1,-.6,-.95]],.66)
+    const pad=cushion(seat,10,-98,z,134,36,104,linen,2.45)
     pad.welt([[1,.82,-1],[1,.68,-.45],[1,.69,.66],[1,.8,1],[.53,.76,1],[-.2,.9,1]],.75)
     pad.welt([[1,-.96,-.88],[1,-.98,-.52],[1,-.88,.4],[1,-.96,.72],[.95,-.92,1]],1.4)
     pad.welt([[1,-.71,.67],[1,-.31,.61],[1,.06,.62]],.83)
+    pad.welt([[1,-.79,-.33],[1,-.52,-.29],[1,-.25,-.3]],.59)
+    pad.welt([[1,-.68,-.36],[1,-.4,-.34]],.54)
     const roll=cushion(seat,-22,-76,z,46,24,105,linen,3.1)
     roll.welt([[1,.63,-1],[1,.8,-.4],[1,.75,.7],[.9,1,1],[1,-.19,1],[.7,-.81,1]],.62)
     pad.welt([[1,-.77,.82],[1,-.2,.77],[1,.1,.61]],.76)
@@ -521,14 +472,14 @@ function sofa(room){
   }
   for(const s of [-1,1]){
     if(s===1){
-      const arm=cushion(seat,-11,-108,153,145,89,39,black,7)
+      const arm=cushion(seat,-17,-105,153,157,88,39,black,4.7)
       arm.welt([[.98,.88,.78],[1,.82,.86],[1,.59,.85],[1,-.36,.91],[1,-.97,.83]],1.12)
       arm.welt([[1,.83,.95],[.95,.97,.8],[1,.92,-.78]],.65,silver)
       arm.welt([[1,.52,.78],[1,.63,.92],[.96,.75,.96]],.79)
-      const piping=cushion(seat,62,-105,153,8,78,34,moss,4)
+      const piping=cushion(seat,64,-105,153,11,84,36,moss,4)
       piping.welt([[1,-.95,.54],[1,-.42,.47],[1,.35,.55],[1,.92,.35]],.65)
       piping.welt([[1,-.43,.43],[1,-.22,-.12],[1,-.18,-.72]],1.4)
-      const trim=cushion(seat,-11,-70,154,149,12,42,charcoal,5.7)
+      const trim=cushion(seat,-17,-67,154,161,13,42,charcoal,4.3)
       trim.welt([[-1,.22,1],[-.37,.14,1],[.72,.18,1],[1,.17,1],[1,.1,-.8]],.98)
       trim.welt([[.75,.88,1],[.9,1,.9],[1,.9,.4]],.52,silver)
     }else{
@@ -539,25 +490,27 @@ function sofa(room){
       trim.welt([[.75,1,.97],[.82,.86,1],[.85,-.2,1]],.64)
     }
   }
-  const pillow=cushion(seat,-45,-45,143,43,62,64,moss,3.6)
-  pillow.rotation.z=.29
-  pillow.rotation.x=.12
+  const pillow=cushion(seat,-55,-39,145,49,68,64,moss,2.84)
+  pillow.rotation.z=.41
+  pillow.rotation.x=.1
   pillow.welt([[-.9,1,.83],[.48,1,.9],[.98,.89,.84],[1,.37,.83],[1,-.9,.79]],.84)
   pillow.welt([[.67,-.45,1],[.83,-.51,1],[.84,-.77,1]],.72)
   pillow.welt([[-.6,.91,1],[.08,.79,1],[.37,.43,1]],.65)
+  pillow.welt([[-.81,.81,1],[-.89,.93,.97],[-.69,.99,.89],[-.48,.98,.94]],.56,light)
+  pillow.welt([[.55,-.43,1],[.78,-.56,1],[.94,-.57,1]],.63)
   pillow.welt([[.34,.96,.77],[.75,.94,.86],[.91,.38,.87],[.82,-.38,.96]],.83)
-  const loose=cushion(seat,-5,-64,109,73,28,71,moss,2)
+  const loose=cushion(seat,-9,-65,109,74,27,71,moss,1.7)
   loose.rotation.z=-.34
   loose.welt([[-1,1,.45],[-.7,1,.41],[.4,1,.45],[1,.55,.43],[1,.12,.51]],.76)
   loose.welt([[-.99,.2,1],[-.7,.02,1],[-.5,-.43,1]],.57)
-  loose.welt([[-.77,.89,.49],[.01,.83,.54],[.44,.77,.56],[.9,.44,.46]],.72)
+  loose.welt([[-.85,.62,.49],[-.71,.52,.58],[-.53,.26,.63]],.72)
   draw(seat,[[74,-112,144],[74,-112,89],[74,-111,0],[74,-108,-149]],1.1)
 }
 
 function table(room){
   const top=group(room,-20,-100,277)
-  const oak=shade('#965730','#3a2d31','#e49771')
-  panel(top,oak,0,-3,0,151,6,178,7)
+  const oak=shade('#965730','#3a2d31','#e28957')
+  panel(top,oak,0,-3,0,151,6,178,2.7)
   box(top,charcoal,0,-7,0,151,3,178)
   draw(top,[[-76,-1,90],[75,-1,90]],.53,light)
   draw(top,[[-76,-6,90],[75,-6,90]],.88,dark)
@@ -566,7 +519,7 @@ function table(room){
     draw(top,[[x+2,-11,z+3],[x+4,-74,z+2]],.44,light)
   }
   draw(top,[[-75.5,0,-89],[75,0,-89],[76,0,89],[-76,-.3,89],[-75.5,0,-89]],1.05)
-  const mug=group(top,-22,0,-48)
+  const mug=group(top,-22,0,-54)
   lift(mug,shade('#d06b3d','#934a37','#ffa361'),0,10.5,0,8.2,21.5,7)
   lift(mug,black,0,21.5,0,6.5,1)
   ellipse(mug,0,21.5,0,7.8,7.8,dark,.81)
@@ -576,22 +529,29 @@ function table(room){
   draw(mug,[[-6,15,5.4],[-5,12,6.2],[-6,7,5]],.63)
   draw(mug,[[6,15,5.8],[3,13,8],[3,9,8],[6,8,5.7]],.89,glint,true)
   ellipse(mug,0,.4,0,7.1,7,dark,.57)
+  ellipse(mug,0,21.92,0,7.48,7.48,light,.45,.02,1.5)
+  draw(mug,[[4,15,7.2],[3,14,7.9],[1,12,8.2],[2,8,7.9],[5,6,6.6]],.46,light,true)
   // Remote control with a ribbed end.
-  const remote=group(top,-43,3,24)
+  const remote=group(top,-44,3,26)
+  remote.rotation.y=-.035
   box(remote,charcoal,0,0,0,34,5.5,19,2)
   for(const x of [-11,-8,-5,0,3,6])box(remote,ash,x,3,-1,1.2,.7,12)
   box(remote,metal,15,1,0,3,5,16,1)
   draw(remote,[[12,2,9.6],[15,2.5,9.6],[16.9,.4,8.7],[15,-1.9,9.3]],.62,light,true)
   draw(remote,[[-16,.5,9.9],[.6,.28,9.8],[14,.45,9.9]],.58)
-  const letters=group(top,7,1,28)
+  const letters=group(top,6,1,32)
   letters.rotation.y=-.23
   for(const x of [-7,7]){
-    box(letters,rust,x,0,0,13.6,1.6,27)
+    box(letters,shade('#c77954','#543830','#ffac7e'),x,0,0,13.6,1.6,27)
     draw(letters,[[x-7,1,-14],[x-7,1,14],[x+7,1,14],[x+7,1,-14]],.53)
   }
   for(let i=-3;i<4;i++)draw(letters,[[.5,1,i*3],[11,1,i*3]],.42)
   box(letters,linen,11,2,-14,12,1,19)
+  for(const row of [1.6,3,8])draw(letters,[[-10,1.45,row-1],[-5,1.62,row],[-2,1.6,row-.4]],.55)
+  draw(letters,[[.2,2,-14],[.1,1.1,1],[.3,1.24,13]],.74)
+  draw(letters,[[6,2.7,-7],[7,2.76,-9],[12,2.74,-10],[15,2.8,-9]],.49)
   box(top,moss,40,2,32,38,4,44)
+  draw(top,[[22,4,52],[58,4.3,52],[58,4,24]],.77,light)
   box(top,shade('#637985','#43455f','#836f51'),40,5,32,36,2,43)
   for(let i=0;i<4;i++){
     const volume=group(top,37+1.4*sin(i*1.22),3+4*i,-33)
@@ -607,30 +567,33 @@ function table(room){
   draw(mouse,[[-9,-2,10],[-1,-2.4,10],[9,-2,10],[10,.2,9]],.52)
   draw(mouse,[[2,3,-6],[3,3,.5],[2,2.95,5]],.56)
   for(let j=0;j<4;j++)draw(mouse,[[j*1.6,1,10],[j*1.6+1,-1,10]],.3)
-  const keys=group(room,-186,-76,307)
-  keys.rotation.y=-.24
-  box(keys,shade('#aaa591','#6b707d','#bbb5a1'),0,0,0,43,7,14,1.5)
-  keys.rotation.x=.28
+  const keys=group(room,-181,-75,321)
+  keys.rotation.y=.44
+  box(keys,shade('#aaa591','#6b707d',{screen:'#c8bba5',sky:'#a29995',shade:'#88837e'}),0,0,0,43,7,14,1.5)
+  keys.rotation.x=.085
   keys.rotation.z=.05
   draw(keys,[[-21,3.6,7.3],[21,3.6,7.3]],.57)
   draw(keys,[[-13,-3,7.3],[-13,3.5,7.3]],.56)
   for(let i=-3;i<=3;i++)box(keys,black,6*i,3.8,0,3,1,7)
-  wire(room,metal,[[21,1,0].map((x,i)=>x+keys.position.getComponent(i)),
-    [-152,-80,297],[-137,-103,271],[-126,-169,240],[-88,-176,209],[-45,-176,164]],1.33,true)
-  draw(room,[[-165,-76,310],[-152,-79,298],[-136,-103,272],[-125,-169,241],[-88,-175,209]],.58,silver,true)
+  const lead=[V(21,1,0).applyQuaternion(keys.quaternion).add(keys.position).toArray(),
+    [-144,-77,304],[-134,-96,284],[-128,-143,230],[-108,-174,137],[-45,-176,164]]
+  wire(room,metal,lead,1.42,true)
+  draw(room,lead.map(([x,y,z])=>[x-.62,y+.39,z+1.23]),.46,silver,true)
   wire(room,metal,[[-45,-176,164],[55,-176,165],[112,-175,159],[132,-164,137],[158,-119,139]],.92,true)
 }
 
 function desk(room){
   const rand=seed(16)
-  const bureau=group(room,293,-7,243)
+  const bureau=group(room,286,-5,232)
   bureau.rotation.y=-PI/2
   const navy=shade('#395a9a','#222637','#3b4154')
   box(bureau,charcoal,123,-4,-40,249,8,80,1.8)
   box(bureau,black,207,-86,-39,78,164,74)
   box(bureau,shade('#455570','#303146',null,0,'#37445e',.75),83,-15,-40,165,15,79)
-  box(bureau,black,2,-87,-45,4,168,64)
-  box(bureau,black,121,-99,-63,242,156,3)
+  box(bureau,black,2,-87,-66,6,168,7)
+  box(bureau,charcoal,0,-84,-65,6,139,19)
+  box(bureau,charcoal,121,-86,-72,242,132,3)
+  box(bureau,shade('#46414a','#26242a',{sky:'#3e3b41',shade:'#2e2b30'}),39,-85,-48,4,129,37)
   for(let y=-25;y>=-149;y-=43){
     const drawer=box(bureau,black,207,y,0,77,41,3)
     cyl(bureau,ash,203,y+8,2,2.5,4)
@@ -639,50 +602,64 @@ function desk(room){
   cyl(bureau,metal,105,-15,0,3.3,5)
   draw(bureau,[[0,0,0],[85,-.4,.5],[247,0,.4]],.97,silver)
   draw(bureau,[[168,-6,1],[168,-70,1],[168,-138,1]],.63,silver)
-  draw(bureau,[[1,-171,-14],[1,-132,-14],[1,-61,-14],[1,-7,-14]],.67,silver)
+  draw(bureau,[[1,-171,-63],[1,-132,-63],[1,-61,-63],[1,-7,-63]],.57,blueSteel)
+  wire(bureau,black,[[4,-5,-65],[3,-130,-47],[14,-157,-61],[83,-162,-68]],1.45,true)
+  wire(bureau,black,[[11,-8,-64],[9,-144,-55],[21,-150,-56],[71,-172,-63]],1.24,true)
+  draw(bureau,[[102,-16,3],[104,-13,3],[106,-12,3]],.52,light,true)
   draw(bureau,[[1,-8,.8],[1,-23,.8],[91,-23,.8],[165,-23.5,.8],[165,-8,.8]],.72)
   // Open shelves bolted into the wall, with a narrow blue return at the back.
-  const rack=group(room,336,-6,345)
+  const rack=group(room,334,-5,348)
   rack.rotation.y=-PI/2
-  box(rack,navy,-91,78,-19,3,156,40)
-  box(rack,charcoal,91,139,-19,3,34,40)
-  for(const y of [0,49,96,121,155])box(rack,navy,y<121?-45:0,y,-19,y<121?91:183,3,40)
-  box(rack,blue,-29,76,-33,115,156,1)
-  box(rack,navy,0,78,-20,3,156,41)
-  draw(rack,[[0,0,1],[0,157,1],[93,157,1],[93,121,1]],.98,ink('#485e9e'))
-  for(const y of [2,51,98,123]){
-    const books=y>100?28:y>90?19:37
-    for(let x=-89;x<(y>120?89:-5);){
-      const w=3+rand()*5,h=books*(.79+rand()*.22)
-      const book=group(rack,x+w/2,y+h/2,-8-rand()*4)
-      book.rotation.z=rand()<.09?.11:0
-      box(book,volumes[Math.floor(rand()*volumes.length)],0,0,0,w-.7,h,28)
+  const enamel=ink('#4d6ba6')
+  box(rack,navy,-91,79,-19,3,158,40)
+  box(rack,charcoal,91,130,-19,3,55,40)
+  for(const y of [0,49,91,119,158])box(rack,navy,y<158?-45:0,y,-19,y<158?91:183,3,40)
+  box(rack,navy,46,104,-19,92,3,40)
+  box(rack,blue,-45,79,-33,91,158,1)
+  box(rack,navy,0,79,-20,3,158,41)
+  const bindings=['#485474','#434852','#57383e','#695348','#686553','#2d3341','#424b68','#535c64','#563d33']
+    .map((shadeColor,i)=>shade(shadeColor,'#242126',{sky:shadeColor,shade:new T.Color(shadeColor).multiplyScalar(i%3===0?.43:.53)}))
+  for(const [y,left,right,books] of [[2,-89,-3,43],[51,-89,-4,38],[93,-88,-3,23],[121,-87,-2,33],[106,4,90,48]]){
+    for(let x=left;x<right-2;){
+      const w=Math.min(right-x,2.9+rand()*5.3),h=books*(.74+rand()*.26)
+      const book=group(rack,x+w/2,y+h/2,-11-rand()*3)
+      book.rotation.z=rand()<.17?.13:0
+      box(book,bindings[Math.floor(rand()*bindings.length)],0,0,0,w-.42,h,27)
       const title=rand()
-      draw(book,[[-w*.43,-h*.49,14.3],[-w*.44,h*.08,14.4],[-w*.42,h*.5,14.3],[w*.38,h*.5,14.3]],.53)
-      if(title<.4){
-        draw(book,[[-w*.43,h*.26,14.5],[w*.41,h*.26,14.5]],.45,silver)
-        draw(book,[[-w*.43,-h*.34,14.5],[w*.41,-h*.34,14.5]],.41,bronze)
+      draw(book,[[-w*.43,-h*.49,13.74],[-w*.44,h*.08,13.78],[-w*.42,h*.5,13.74],[w*.38,h*.5,13.74]],.48)
+      if(title<.47){
+        draw(book,[[-w*.43,h*.26,13.9],[w*.41,h*.26,13.9]],.44,blueSteel)
+        draw(book,[[-w*.43,-h*.34,13.9],[w*.41,-h*.34,13.9]],.38,bronze)
       }
-      if(title>.74)draw(book,[[w*.02,h*.32,14.6],[w*.02,.2,14.6],[w*.11,-h*.14,14.6]],.51,blueSteel)
+      if(title>.58)for(let j=0;j<4;j++){
+        const row=h*(.32-j*.068)
+        draw(book,[[w*.03,row,13.83],[-w*.12,row-1,13.83],[w*.18,row-1.3,13.83]],.38,j===2?bronze:blueSteel)
+      }
       x+=w
     }
   }
-  for(const h of [49,96,121,155])draw(rack,[[-91,h,1],[h>=121?91:0,h,1]],.64,ink('#546fa9'))
+  for(const h of [49,91,119,158])draw(rack,[[-91,h,1],[h===158?91:0,h,1]],.74,enamel)
   for(const x of [-92,-1,1,91]){
-    const h=x>0?122:3
-    draw(rack,[[x,h,2],[x+.36,(h+156)/2,2.5],[x,156,2]],.96)
+    const h=x>0?104:3
+    draw(rack,[[x,h,2],[x+.36,(h+158)/2,2.5],[x,158,2]],.96)
+    draw(rack,[[x-1,h+2,2.45],[x-1,h+29,2.45],[x-.82,158,2.45]],.45,enamel)
   }
-  draw(rack,[[92,121,-38],[92,121,1],[92,156,1],[92,157,-37]],.81)
-  draw(rack,[[2,120,1],[2,117,1],[24,117,1],[52,117,1],[57,120,1]],.8)
+  draw(rack,[[92,104,-38],[92,104,1],[92,159,1],[92,159,-37]],.81)
+  draw(rack,[[0,104,2],[37,104,2],[91,104,2],[91,158,2],[-1,158,2],[-90,158,2],[-91,91,2]],1.06,enamel)
+  for(const h of [91,104,119,158]){
+    const x=h===104?4:-88
+    draw(rack,[[x,h+1,2.6],[x+27,h+1,2.6],[x+51,h+1.27,2.6]],.39,blueSteel)
+  }
+  draw(rack,[[2,102,1],[2,99,1],[24,99,1],[52,99,1],[57,102,1]],.66)
   for(const [x,y] of [[14,102],[25,96],[10,83],[21,74],[32,80],[8,65],[29,61],[23,50],[36,46],[17,36],[28,28]]){
     const w=11+4*rand(),h=14+6*rand()
-    const memo=box(rack,shade('#5175a4','#31456a',null,0,'#426696',.83),x,y,-6+rand()*4,w,h,1)
+    const memo=box(rack,shade('#5175a4','#31456a',null,0,'#426696',.83),x,y*.855,-6+rand()*4,w,h,1)
     memo.rotation.z=(rand()-.5)*.45
     draw(memo,[[-w/2,h/2,.7],[-w/2,-h/2,.7],[w/2,-h/2,.7],[w/2,h/2,.7],[-w/2,h/2,.7]],.62)
     cyl(memo,metal,0,6,1,1,1,10)
     if(y%2)for(const row of [3,1,-1])draw(memo,[[-w*.38,row,1],[w*.22,row-.2,1]],.35,blueSteel)
   }
-  for(let i=0;i<4;i++)box(rack,ash,-50,159+3*i,-12,44,2.5,24).rotation.y=.04*i
+  for(let i=0;i<4;i++)box(rack,navy,-50,161+3*i,-12,44,2.5,24).rotation.y=.04*i
   for(const x of [-29,5]){
     lift(rack,metal,x,174,-11,5,15,1)
     lift(rack,ash,x,167,-11,2,6,4)
@@ -690,7 +667,7 @@ function desk(room){
     draw(rack,[[x-3,179,-7],[x-1,175,-7],[x-1,170,-9]],.58,silver)
     draw(rack,[[x-4,184,-10],[x,184,-7],[x+1,182,-7]],.78,light)
   }
-  for(const [y,z,h] of [[116,46,39],[128,117,39],[74,83,21]]){
+  for(const [y,z,h] of [[116,41,39],[128,105,39],[74,83,21]]){
     box(room,gray,372,y,z,1,h,37)
     draw(room,[[371,y+h/2,z-18],[371,y-h/2,z-18],[371,y-h/2,z+18],[371,y+h/2,z+18],[371,y+h/2,z-18]],.63)
   }
@@ -699,13 +676,19 @@ function desk(room){
   box(bureau,metal,95,2.8,-27,37,6,25,2)
   wire(bureau,metal,[[78,6,-18],[81,8,-18],[98,9,-18],[109,7,-18],[111,4,-18]],2.8,true)
   for(const x of [76,114])lift(bureau,metal,x,4,-20,2,8)
-  lift(bureau,linen,210,9,-18,9,18)
+  lift(bureau,linen,210,9,-28,9,18)
   for(let i=0;i<6;i++){
-    wire(bureau,volumes[i],[[206+i,10,-18+i],[200+4*i,28+7*rand(),-19+i]],1.33)
+    wire(bureau,volumes[i],[[206+i,10,-28+i],[200+4*i,28+7*rand(),-29+i]],1.33)
   }
-  ellipse(bureau,210,18,-18,9.35,9.35,dark,.84)
-  draw(bureau,[[202,17,-14],[201,10,-15],[201,2,-15]],.64,light)
-  const clock=group(room,323,15,478)
+  ellipse(bureau,210,18,-28,9.35,9.35,dark,.84)
+  draw(bureau,[[202,17,-24],[201,10,-25],[201,2,-25]],.64,light)
+  for(let i=0;i<4;i++){
+    const a=202+i*4
+    draw(bureau,[[208+i,16,-22],[a,27+i,-22],[a+.2,28+i,-22]],.47,i%2?light:blueSteel)
+  }
+  draw(bureau,[[200,11,-26],[201,16,-26],[204,18,-22],[210,18,-19]],.64,light,true)
+  draw(bureau,[[205,2,-19],[205,9,-19],[205,16,-20]],.49,bronze,true)
+  const clock=group(room,327,15,478)
   box(clock,ash,0,-18,0,27,8,12)
   lift(clock,metal,0,-12,0,2,9)
   cyl(clock,charcoal,0,0,0,9,4)
@@ -715,7 +698,7 @@ function desk(room){
     const a=j*PI/6
     draw(clock,[[6*cos(a),6*sin(a),2.2],[7*cos(a),7*sin(a),2.2]],.38,silver)
   }
-  const phone=group(room,307,-6,405)
+  const phone=group(room,299,-5,406)
   box(phone,metal,0,1,0,36,4,18,1.9)
   wire(phone,paperStack,[[-15,3,5],[-11,6,6],[10,6,6],[15,3,5]],1.7,true)
   draw(phone,[[-14,3,8],[-11,7.5,8],[9,7,8],[15,2,8]],.46,light,true)
@@ -731,24 +714,49 @@ function desk(room){
     ring(room,dark,p[0],p[1],p[2]+4.5,4.4,.6,16)
     draw(room,[[p[0]-4,p[1],p[2]+4],[p[0]-3,p[1]+4,p[2]+4],[p[0],p[1]+5,p[2]+4]],.62,light,true)
   }
-  const hood=group(room,298,67,463)
-  hood.rotation.set(.36,0,-.65)
-  lift(hood,shade('#83835a','#625d47',null,.28,'#837b57',.49),0,4,0,6,25,18)
-  ellipse(hood,0,-9,0,19,19,light,.68)
-  ellipse(hood,0,-9.5,0,18,18,dark,.49,1.45,4.81)
-  lift(hood,metal,0,18,0,4,16)
-  draw(hood,[[4,26,1],[4,17,0],[4,8,0]],.58,dark)
-  ellipse(hood,0,16.4,0,6.2,6.2,dark,.69)
-  draw(hood,[[-4,19,3],[-4,12,5],[-7,8,6]],.75,light,true)
-  draw(hood,[[-13,-5,9],[-9,4,6],[-5,8,7]],.71,light)
+  // Hinged reading lamp. Roll the reflector lip back over the enamel
+  // and follow it with broken strokes on the edge nearest the television.
+  const spring=(start,end,radius)=>{
+    const a=V(...start),b=V(...end),axis=b.clone().sub(a).normalize()
+    const side=V(0,0,1).cross(axis).normalize(),front=axis.clone().cross(side)
+    const coil=Array.from({length:81},(_,i)=>{
+      const angle=i*PI*.25
+      return a.clone().lerp(b,i/80).addScaledVector(side,radius*cos(angle)).addScaledVector(front,radius*sin(angle))
+    })
+    wire(room,metal,coil,.45)
+  }
+  spring([318,7,457],[326,25,456],1.63)
+  spring([316,75,465],[327,66,461],1.19)
+  const hood=group(room,303,67,460)
+  hood.rotation.set(.19,.13,-.79)
+  const brass=shade('#83835a','#625d47',{screen:'#ac9d72',sky:'#706d4d',shade:'#514e37'})
+  const profile=[[3,19],[5.5,17],[6,14],[7,12],[11,10],[14,6],[16,1],[16.7,-5],[17.1,-7],[17.8,-7.6],[17.4,-8.4],[16.5,-8.6],[15.9,-8],[15.4,-5],[14,.5],[12,4],[8,8],[2,10]]
+  const shell=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),44)
+  hood.add(new T.Mesh(shell,brass))
+  lift(hood,metal,0,19,0,3.5,13)
+  lift(hood,ash,0,14,0,6.4,2)
+  ellipse(hood,0,-8,0,17.65,17.65,dark,.81)
+  ellipse(hood,0,-8.82,0,17.8,17.8,glint,.67,.02,2.73)
+  ellipse(hood,0,-8.93,0,17.8,17.8,silver,.62,3.01,5.97)
+  ellipse(hood,0,16.4,0,6.2,6.2,dark,.63)
+  ellipse(hood,0,12.3,0,7,7,bronze,.52,.35,2.2)
+  draw(hood,[[3.7,25,1],[3.75,19,1],[5,17,2],[5,13,4]],.64,dark)
+  draw(hood,[[-3.2,24,3],[-3.6,19,3],[-5,17,4],[-5,12,5]],.62,light,true)
+  draw(hood,[[-12,-6,12],[-11,-2,12],[-9,5,11.7],[-7,8,10.6]],.70,silver,true)
+  draw(hood,[[-11,-5,13],[-10,-1,13],[-9,2,13]],.39,light)
+  ellipse(hood,0,-8.82,0,17.8,17.8,light,.64,2.88,4.46)
+  ellipse(hood,0,-8.9,0,16.3,16.3,bronze,.44,2.16,5.32)
+  for(const angle of [1.92,2.18,2.44,2.69])draw(hood,[[6*cos(angle),15,6*sin(angle)],[9*cos(angle),11,9*sin(angle)]],.45)
+  wire(hood,metal,[[0,23,0],[-2,21,-2],[-5,17,-5]],1.22)
+  wire(room,metal,[head,hood.localToWorld(V(0,22,0))],2.46)
   wire(room,black,[base,[309,-4,463],[292,-8,475],[282,-75,466],[283,-175,428],[274,-176,384]],1.41,true)
 }
 
 function chair(room){
-  const swivel=group(room,316,-75,144)
-  swivel.rotation.y=.55
-  const steel=shade('#8b8c90','#373436','#ddce91',.46)
-  const leather=shade('#71684d','#3e3830','#b4a76c',0,'#554e3b',.55)
+  const swivel=group(room,330,-76,132)
+  swivel.rotation.y=.51
+  const steel=shade('#8b8c90','#373436',{screen:'#a39670',sky:'#55534d',shade:'#383635'},.46)
+  const leather=shade('#71684d','#3e3830',{screen:'#b4a76c',sky:'#706a51',shade:'#554e3b'})
   const seat=box(swivel,leather,0,0,0,87,12,67,5)
   draw(seat,[[-44,1,28],[-41,5,34],[-28,6.2,34],[-13,5,34]],.75,light,true)
   draw(seat,[[-40,-5,33],[-21,-6,34],[30,-6,34],[43,-3,32]],.54,silver,true)
@@ -759,40 +767,52 @@ function chair(room){
   const base=group(swivel,0,-extension,0)
   lift(swivel,metal,0,-37-extension/2,0,4.5,54+extension)
   lift(base,steel,0,-46,0,6,31)
+  for(const y of [-33,-35,-58]){
+    ellipse(base,0,y,0,6.2,6.2,dark,.8)
+    ellipse(base,0,y+.7,0,6.3,6.3,silver,.44,.47,2.68)
+  }
+  draw(base,[[2,-58,6],[1,-51,6],[2,-37,6]],.49,light)
   draw(swivel,[[-3,-16,3.6],[-3,-28-extension,3.6]],.61,light)
   for(let i=0;i<5;i++){
     const leg=group(base)
-    leg.rotation.y=2*PI*i/5+.3
-    wire(leg,metal,[[0,-59,0],[32,-66,0],[48,-66,0]],4,true)
-    draw(leg,[[2,-55,0],[24,-60,0],[46,-62,0]],.78,silver)
+    leg.rotation.y=2*PI*i/5-.49
+    wire(leg,steel,[[0,-55,0],[32,-62,0],[48,-64,0]],3.84,true)
+    draw(leg,[[2,-51,0],[24,-56,0],[46,-60,0]],.73,silver)
     draw(leg,[[2,-58,4],[24,-63,4],[46,-66,4]],.57,dark)
     cyl(leg,black,48,-69,3,7,7)
+    cyl(leg,black,48,-69,-3,7,7)
+    ring(leg,bronze,48,-69,-7,3.8,.62,16)
+    draw(leg,[[48,-62,-6],[46,-62,-6],[45,-63,-6]],.54,light,true)
     screw(leg,48,-70,7)
+    draw(leg,[[42,-65,6],[45,-62,6],[49,-62,6],[51,-64,6]],.62,silver,true)
     ring(leg,silver,48,-69,7,3.8,.6,16)
   }
   wire(swivel,steel,[[1,-9,4],[-32,-14,20],[-51,-11,18],[-62,49,6]],4.1,true)
   draw(swivel,[[-53,-9,21],[-58,13,18],[-65,49,9]],.85,light,true)
-  const back=group(swivel,0,-2,-9)
-  box(back,linen,-47,63,7,16,55,77,7).rotation.z=.24
-  const pad=box(back,shade('#463d3c','#292527',null,0,'#362f2b',.74),-49,63,9,17,57,75,7)
-  pad.rotation.z=.24
+  const back=group(swivel,-1,-3,-11)
+  const edge=shade('#ada06b','#73542f',{screen:'#fada91',sky:'#aa905e',shade:'#a18150'})
+  box(back,edge,-48,61,3,15,55,81,7).rotation.z=.21
+  const pad=box(back,shade('#463d3c','#292527',null,0,'#362f2b',.74),-50,61,11,17,57,74,8)
+  pad.rotation.z=.21
   draw(pad,[[-8,18,-34],[-8,26,-31],[-8.5,27,-10],[-8.5,27,28],[-8,18,35]],.88,dark,true)
   draw(pad,[[-8,24,-31],[-8,19,-33],[-8.5,3,-33],[-8,-17,-34],[-7,-25,-32]],1.12,light,true)
-  draw(pad,[[-8,23,-30],[-8.8,15,-30],[-9,-9,-30],[-8,-18,-31],[-8,-26,-29]],1.87,bronze,true)
+  draw(pad,[[-8,23,-30],[-8.8,15,-30],[-9,-9,-30],[-8,-18,-31],[-8,-26,-29]],2.42,ink('#c5a46d'),true)
   draw(pad,[[-4,24,-36],[-5,14,-36],[-5,-9,-36],[-3,-22,-36]],2.65,bronze,true)
   draw(pad,[[-3,25,-36],[-4,16,-37],[-4,0,-37],[-2,-18,-37]],.84,light,true)
-  draw(pad,[[-7,26,-33],[-8.6,14,-32],[-8.8,1,-30],[-8.7,-17,-28],[-7,-24,-32]],1.12,light,true)
+  draw(pad,[[-7,26,-33],[-9.3,14,-32],[-10.4,1,-31],[-9.7,-17,-30],[-7,-24,-32]],.79,light,true)
   draw(pad,[[-8,25,-27],[-9,11,-26],[-9,-8,-24],[-8.2,-22,-22]],2.3,bronze,true)
   draw(pad,[[-8.5,22,26],[-8.5,12,26],[-8.5,-17,28],[-8,-26,23]],.55,dark,true)
-  wire(swivel,metal,[[-20,-12,31],[-8,-18,36],[4,-18,46]],1.68)
+  wire(swivel,steel,[[-20,-7,15],[-20,-12,31],[-8,-18,36],[4,-18,46]],1.49)
+  wire(swivel,black,[[-2,-18,42],[4,-18,46]],2.08)
+  draw(swivel,[[-8,-17,37],[-3,-16.5,43],[4,-16.5,47]],.49,silver)
   draw(swivel,[[-33,3,-32],[-41,1,-30],[-42,-2,-29]],.55,light,true)
 }
 function cityMap(p){
   const map=group(p,-316,0,202)
   map.rotation.y=PI/2
-  panel(map,shade('#58749e','#435779','#e5e4b9'),-47,85,0,328,246,3,5)
-  draw(map,[[-210,-37,2],[114,-37,2],[114,208,2],[-210,208,2],[-210,-37,2]],1)
-  const plan=([x,y])=>[(x-295)*1.38-42,(485-y)*.84,2.35]
+  panel(map,shade('#58749e','#435779',mapLight),-35,85,0,304,246,3,5)
+  draw(map,[[-187,-37,2],[114,-37,2],[114,208,2],[-187,208,2],[-187,-37,2]],1)
+  const plan=([x,y])=>[(x-295)*1.12-14,(485-y)*.84,2.35]
   const river=ink('#3f749b'),road=ink('#c25237'),alley=ink('#6f5641')
   const lane=ink('#a18d69'),rail=ink('#9d4b2d')
   const streets=[
@@ -835,13 +855,20 @@ function cityMap(p){
       }
     }
   }
-  const parks=ink('#435f42')
-  for(const [x,y,s] of [[358,301,17],[271,250,9],[321,341,10],[224,403,7],[290,278,6]]){
+  for(const [x,y,length] of [[281,356,18],[264,382,17],[292,394,16],[329,424,11],[248,431,15],[276,312,12],[263,303,21],[307,293,16],[333,287,12],[303,347,18]]){
+    const [a,b]=plan([x,y])
+    ring(map,road,a,b,2.67,1.87,.63,9)
+    for(let j=3;j<length;j+=2.85){
+      draw(map,[[a+j,b+.7,2.78],[a+j-.4,b-1,2.78],[a+j+1,b-1.2+rand()*.8,2.78]],.46,j>8?lane:rail)
+    }
+  }
+  const parks=ink('#316036')
+  for(const [x,y,s] of [[360,310,29],[340,304,16],[277,259,13],[325,330,11],[202,415,9],[300,277,6]]){
     for(let j=0;j<9;j++)draw(map,Array.from({length:13},(_,i)=>{
       const dx=(i/6-1)*(1-j*.04)
       const dy=.28*dx+.4*sin(i*1.5+j*.27)+.24*rand()
       return plan([x+s*dx+rand()*2,y+s*(j*.07-.48+dy)])
-    }),.59,parks)
+    }),.85,parks)
   }
   draw(map,[[33,81,2.5],[34,99,2.5],[93,99,2.5],[93,81,2.5],[32,81,2.5]],.62,alley)
   text(map,'TOKYO',59,91,2,4)
@@ -849,33 +876,47 @@ function cityMap(p){
   for(let j=0;j<5;j++)for(let i=0;i<7;i++){
     draw(map,[[-40+i*13,32+j*6.5,2],[-36+i*13,32+j*6.5,2]],1.13,road)
   }
-  const lamp=group(p,-251,109,67)
+  const lamp=group(p,-252,109,67)
+  const stand=shade('#78745a','#615639','#b1ab7e')
   lift(lamp,black,0,-284,0,18,6)
-  lift(lamp,metal,0,-157,0,3.8,255)
-  draw(lamp,[[2,-228,3],[3,-148,3],[3,-31,3]],.83,silver)
-  wire(lamp,metal,[[0,-33,0],[0,-14,4],[0,-8,28],[0,47,33]],3.8,true)
+  lift(lamp,stand,0,-155,0,4.4,255)
+  draw(lamp,[[2,-228,4],[3,-148,4],[3,-31,4]],.83,light)
+  wire(lamp,stand,[[0,-33,0],[0,-14,4],[0,-8,28],[0,47,33]],3.8,true)
   const shadeTop=group(lamp,0,0,33)
-  lift(shadeTop,shade('#506991','#28324a'),0,33,0,23,73,49)
-  lift(shadeTop,black,0,-3,0,48,2)
+  // The seam sits at the join between indigo cloth and the window-facing panel.
+  const canvas=paint('#45618c',{wash:'#3c5476',spec:0})
+  const facing=paint('#2c303d',{wash:'#292832',spec:0})
+  const cone=(u,v)=>[(49-26*v)*cos(u*2*PI),-3+73*v,(49-26*v)*sin(u*2*PI)]
+  surface(shadeTop,canvas,34,10,(u,v)=>cone(.25*u-.013*v,v))
+  surface(shadeTop,facing,44,10,(u,v)=>cone(.25+.75*u-.013*v,v))
+  lift(shadeTop,shade('#394976','#28324a',null,0,'#3b4a75'),0,-3,0,48,2)
+  for(const u of [.07,.29,.38]){
+    draw(shadeTop,Array.from({length:16},(_,i)=>{
+      const [x,y,z]=cone(u,i/15)
+      return [x*1.012,y,z*1.012]
+    }),.47,blueSteel)
+  }
   ellipse(shadeTop,0,-4,0,50,49,dark,.94)
   ellipse(shadeTop,0,-3.8,0,50.2,49.5,light,.59,1.74,3.38)
   ellipse(shadeTop,0,69.5,0,23.4,23.4,dark,.91)
   draw(shadeTop,[[-23,68,0],[-32,45,2],[-48,-1,10]],.76,silver)
   draw(shadeTop,[[22,69,7],[29,50,9],[43,10,11],[47,-3,12]],.87,dark)
   draw(shadeTop,[[2,-4,46],[2,-4,2],[9,-4,-38]],.72,dark)
+  ellipse(shadeTop,0,-4.7,0,9,7,dark,.80)
+  draw(shadeTop,[[-28,-4,1],[-28,-12,1],[-27,-45,2]],.58,dark)
   wire(shadeTop,metal,[[-27,-2,0],[-27,-46,1]],1.23)
   lift(shadeTop,metal,-27,-46,1,1.95,8)
 }
 function blanket(scene){
-  const quilt=paint('#272425',{region:'set',shadow:'#1b191d',spec:.05,wash:'#242224',washStrength:.89})
-  const top=paint('#292629',{region:'set',shadow:'#1b191d',spec:.03,wash:'#262527',washStrength:.83})
-  const creases=[[.22,.47,3.2,.21],[.43,.54,2.2,.17],[.70,.52,4.9,.23],[.79,.68,3.2,.14],[.91,.27,3.6,.18]]
-  const pleat=(u,v)=>u+v*.66+.009*sin(v*28+u*8)+.005*cos(v*51-u*14)
+  const quilt=paint('#272425',{region:'set',spec:0,wash:'#222123'})
+  const top=paint('#292629',{region:'set',spec:0,wash:'#262426'})
+  const creases=[[.22,.47,.86,.216],[.392,.54,1.8,.186],[.69,.52,3.35,.218],[.758,.68,4.2,.148],[.912,.27,2.6,.083]]
+  const pleat=(u,v)=>u+v*(1.19-u*.56)+.006*sin(v*27+u*8)+.003*cos(v*51-u*14)
   function fold(u,v){
-    const x=-12+u*343-36*v+sin(v*34+u*28)*2
+    const x=-18+u*349-42*v+sin(v*34+u*28)*2
     const z=521+311*v+3*sin(u*23)+6*cos(u*6.5)-15*u
-    let h=-93-26*v-6*Math.exp(-u*7)+1.2*cos(23*u-2*v)+1.1*sin(15*u+4*v)+8*Math.sin(48*u+v*14)*v
-      -2*Math.exp(-((u-.424)**2)*48)+14*T.MathUtils.smoothstep(u,.5,.97)
+    let h=-93-27*v-6*Math.exp(-u*7)+1.2*cos(23*u-2*v)+1.1*sin(15*u+4*v)+3.5*sin(48*u+v*14)*v
+      -2*Math.exp(-((u-.424)**2)*48)-2.8*Math.exp(-((u-.527)**2)*119)+14*T.MathUtils.smoothstep(u,.5,.97)
     for(const [start,width,height] of creases){
       const wave=(u-pleat(start,v))/(.02+v*.013)
       h+=height*Math.exp(-wave*wave-v/width)
@@ -885,18 +926,25 @@ function blanket(scene){
   const bed=group(scene)
   box(bed,black,149,-156,669,348,48,304,8)
   box(bed,quilt,149,-125,669,348,28,304,9)
-  const cover=surface(scene,top,164,60,fold)
+  // Load only the crests that face the window. Let the pigment catch
+  // on a fold's shoulder, then break into a narrow line near its end.
+  const cols=196,rows=98
+  const cover=surface(scene,top,cols,rows,fold)
   const edgeLoad=Float32Array.from({length:cover.geometry.attributes.position.count},(_,i)=>{
-    const u=(i%165)/164,v=Math.floor(i/165)/60
-    let amount=.79*Math.exp(-v*50)*(.82+.18*cos(u*32))
+    const u=(i%(cols+1))/cols,v=Math.floor(i/(cols+1))/rows
+    const rag=.0028*sin(u*81+v*36)+.0019*cos(u*169-v*54)
+    const rim=.039+.013*cos(u*26)-.022*u
+    let amount=v+rag<rim?.78+.12*sin(u*21):0
     for(const [start,,,end] of creases){
-      const delta=(u-pleat(start,v))/.011
-      amount+=.73*Math.exp(-delta*delta)*(1-T.MathUtils.smoothstep(v,end*.28,end))
+      const delta=u-pleat(start,v)+rag*(1+v)
+      const band=.007+.021*(v/end)
+      if(v<end&&delta>-.002&&delta<band)amount=Math.max(amount,.63+.14*sin(v*43))
+      if(v<end*.68&&delta<-.002&&delta>-.024)amount*=.18
     }
-    return Math.min(1,amount)
+    return amount
   })
   cover.geometry.setAttribute('undertone',new T.BufferAttribute(edgeLoad,1))
-  glazeColor(cover,'#7385ae')
+  glazeColor(cover,'#627398')
   for(const side of [0,1])surface(bed,quilt,32,6,(u,v)=>{
     const [x,y,z]=fold(side,u)
     return [x+7*sin(v*PI)*(side*2-1),y-v*41,z]
@@ -907,24 +955,33 @@ function blanket(scene){
   })
   draw(bed,Array.from({length:72},(_,i)=>{
     const [x,y,z]=fold(i/71,.004)
-    return [x,y+.6,z]
-  }),.38,light,true)
+    return [x,y+.46,z]
+  }),.4,light,true)
   for(const [start,,,end] of creases){
     draw(bed,Array.from({length:25},(_,i)=>{
       const v=end*i/24
-      const [x,y,z]=fold(pleat(start,v)-.005,v)
+      const [x,y,z]=fold(pleat(start,v)-.002,v)
       return [x,y+.5,z]
     }),.36,silver,true)
     draw(bed,Array.from({length:11},(_,i)=>{
-      const v=end*(.12+i/35)
-      const [x,y,z]=fold(pleat(start,v)-.007,v)
+      const v=end*(.02+i/20)
+      const [x,y,z]=fold(pleat(start,v)-.003,v)
       return [x,y+.68,z]
-    }),.39,light,true)
+    }),.4,light,true)
     draw(bed,Array.from({length:12},(_,i)=>{
       const v=end*i/25
       const [x,y,z]=fold(pleat(start,v)+.021,v)
       return [x,y+.77,z]
-    }),.48,dark,true)
+    }),.36,dark,true)
+  }
+  for(const [start,,,end] of creases.slice(0,3)){
+    for(const side of [0,.006]){
+      draw(bed,Array.from({length:13},(_,i)=>{
+        const v=end*(.27+i*.036)
+        const [x,y,z]=fold(pleat(start,v)+side+.0013*sin(i*.8),v)
+        return [x,y+.52,z]
+      }),side?.29:.42,side?blueSteel:glint)
+    }
   }
   draw(bed,Array.from({length:32},(_,i)=>{
     const [x,y,z]=fold(.001,i/110)
@@ -934,6 +991,12 @@ function blanket(scene){
     const [x,y,z]=fold(.006+.009*sin(i*.39),.031+i/167)
     return [x-.14,y+.6,z]
   }),.39,light)
+  for(const u of [.067,.126,.31,.532,.563,.83]){
+    draw(bed,Array.from({length:6},(_,i)=>{
+      const [x,y,z]=fold(u+.0019*i,.095+.021*cos(68*u)+.0013*i)
+      return [x,y+.34,z]
+    }),.57,ink('#454450'))
+  }
   batchHardware(bed)
 }
 

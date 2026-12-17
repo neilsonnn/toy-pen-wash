@@ -2,6 +2,8 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 [hidden]{display:none!important}
 #frame,#loading{position:fixed;inset:0}
 #art,#comparison,#wipe{position:absolute;inset:0}
+#comparison{clip-path:var(--page-cut,none)}
+#boxNotes{clip-path:var(--ink-cut,none)}
 #art{cursor:grab;touch-action:none;outline:none}
 #art:active,#art.holding{cursor:grabbing}
 #art.canGrab{cursor:pointer}
@@ -9,14 +11,14 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #gpu{display:block;width:100%;height:100%}
 #loading{display:grid;place-content:center;padding:8%;background:#faf8f5}
 #comparison{
-  --split:calc(50% + var(--page-width) * var(--offset,0));
+  --split:calc(50% + min(100%,var(--page-width)) * var(--offset,0));
   overflow:hidden;pointer-events:none
 }
 /* Cover the margins on the reference side, even when orbiting a model. */
 #wipe{background:var(--paper);clip-path:inset(0 calc(100% - var(--split)) 0 0)}
 #frame:not(.recording) #comparison:has(#divider[aria-valuenow="100"]) #wipe{clip-path:none}
 #original{
-  position:absolute;inset:0;margin:auto;width:var(--page-width);height:var(--page-height);user-select:none
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:var(--page-width);height:var(--page-height);user-select:none
 }
 #divider{
   position:absolute;top:0;bottom:0;left:var(--split);width:20px;transform:translateX(-50%);
@@ -67,21 +69,20 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #tools.dark #picker svg:not(.thumb),#tools.dark #settings,
 #tools.dark #slow-physics[aria-pressed=false]{mix-blend-mode:difference}
 #picker{
-  position:absolute;left:var(--left);width:938px;
+  position:absolute;left:var(--left);width:808px;
   max-width:calc(100vw - var(--left) - var(--right) - 98px);
   pointer-events:none
 }
 #picker :is(button,label,input){pointer-events:auto}
-#scenes{display:grid;grid-template-columns:88fr 109fr 107fr 88fr 74fr 81fr 96fr 56fr 72fr 111fr;column-gap:1%}
+#scenes{display:grid;grid-template-columns:88fr 96fr 109fr 88fr 117fr 81fr 72fr 107fr;column-gap:1%}
 #scenes button{height:44px}
 @media(max-width:910px){
-  #picker{width:490px}
-  #scenes{grid-template-columns:88fr 109fr 107fr 88fr 90fr}
+  #picker{width:432px}
+  #scenes{grid-template-columns:110fr 92fr 103fr 102fr}
   #scenes button{height:34px}
   #scenes svg{max-height:30px}
-  #scenes button[data-scene="orb"] svg{width:44%}
-  #scenes button[data-scene="neon"] svg{width:68%}
-  #scenes button[data-scene="hillside"] svg{width:74%}
+  #scenes button[data-scene="neon"] svg{width:58%}
+  #scenes button:is([data-scene="cornell"],[data-scene="coffee"],[data-scene="nightroom"]) svg{width:68%}
 }
 #scenes svg{margin:auto;width:80%;transform:rotate(-1.7deg)}
 #scenes button:nth-child(2) svg{transform:rotate(.7deg)}

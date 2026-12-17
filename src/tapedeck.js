@@ -1,9 +1,9 @@
 import * as T from 'three'
 import {markDelayed} from './orbit-cards.js'
 import {group,box,cyl,ring,line,arc,screw,paint,ink,batchHardware} from './drawing-kit.js'
-import {buildConsole} from './audio-console.js'
-import {buildCabinets} from './audio-cabinets.js'
-import {buildTransport,guides} from './audio-transport.js'
+import {buildConsole} from './tapedeck-console.js'
+import {buildCabinets} from './tapedeck-cabinets.js'
+import {buildTransport,guides} from './tapedeck-transport.js'
 
 const tau=2*Math.PI
 const champagne=paint('#e4c58c',{shadow:'#7ab962',highlight:'#fff6ca',spec:.38})
@@ -139,7 +139,7 @@ function thread(parent){
   parent.add(new T.Mesh(tape,oxide))
 }
 
-export function createAudio(){
+export function createTapedeck(){
   const scene=new T.Scene()
   const camera=new T.OrthographicCamera(-728,728,408,-408,1,6200)
   camera.position.z=3000

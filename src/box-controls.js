@@ -3,7 +3,9 @@ import { sensorPoint } from './lens.js'
 
 // Capture before OrbitControls so a single pointer either grabs a rigid body
 // or orbits the drawing. An empty part of the paper always allows orbiting.
-export function grabControls(art,{lab,camera},settings,orbit,canGrab){
+export function grabControls(art,scene,settings,orbit,canGrab){
+  const {camera}=scene
+  const lab=scene.interaction??scene.lab
   const controller=new AbortController()
   const capture={capture:true,signal:controller.signal}
   const ray=new Raycaster(), plane=new Plane()
@@ -63,7 +65,7 @@ export function grabControls(art,{lab,camera},settings,orbit,canGrab){
     e.preventDefault()
     e.stopImmediatePropagation()
     aim(e)
-    const distance=orbit.getDistance()
+    const distance=scene.cameraDistance
     const reach=lab.depthRange??2
     const step=reach*(e.deltaMode===0?.002:.045)
     cursorDepth=Math.min(distance+reach,Math.max(.2,distance-reach,cursorDepth+e.deltaY*step))
@@ -80,6 +82,7 @@ export function grabControls(art,{lab,camera},settings,orbit,canGrab){
     art.classList.remove('holding','canGrab')
     hover=e?.type==='pointerup'&&e.pointerType!=='touch'?e:null
     draw()
+    return true
   }
   function draw(){
     if(pending&&lab.physics){

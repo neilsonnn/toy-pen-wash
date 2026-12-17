@@ -7,6 +7,7 @@ import {
 const east=Math.PI/2,west=-east
 const chalk=wash('#fbf6ef',.98),clay=wash('#f2bd98',.87),cement=wash('#e5d4c5',.90)
 const seawash=wash('#a1b7d0',.78),tileInk=wash('#5b6081',.89)
+const washedPlaster=wash('#cbbaac',.99)
 const faded=wash('#f4ebdf',.96)
 
 // A block includes both returns, a roof, parapet coping and drain.
@@ -79,9 +80,33 @@ function characters(f,x,y,z,title){
   }
 }
 function workshop(root){
+  // A plastered return between the retaining wall and the corrugated shop.
+  const g=face(root,-244,322,86,east)
+  g.tile(0,0,65,322,0,washedPlaster,235,0)
+  g.tile(0,-4,65,6,2,cement,237,.46)
+  g.path([[0,0,.4],[0,65,.3],[.5,129,.3],[0,168,.33],[1,224,.33],[0,322,.33]],.38)
+  g.path([[3,163,.3],[39,160,.3],[65,159,.3]],.39,thin)
+  g.path([[25,55,.3],[49,48,.3],[65,46,.3]],.38)
+  g.path([[46,187,.3],[52,189,.3],[52,177,.3],[65,175,.3]],.45)
+  // Switch box, conduit, and an old loop of service cable.
+  g.pipe([[36,320,4],[36,264,4],[41,260,4],[41,170,4],[51,167,4],[51,151,4],[64,149,4]],1.6,cement)
+  g.pipe([[48,242,5],[48,206,5],[47,203,5],[47,166,5],[57,165,5],[57,140,5],[64,137,5]],1.24,cement)
+  g.tile(31,212,11,41,5.6,cement,5.7,.54)
+  g.tile(32,239,9,12,8,metal,3,.57)
+  g.tile(34,243,5,6,8.5,dark,1,.41)
+  for(const v of [171,188,216,234,256,278])g.path([[39,v,6],[43,v,6],[43,v+2,5],[40,v+2,5]],.46)
+  for(const u of [33,35,37]){
+    g.path([[u,211,7],[u-3,223,7],[u-2,243,7],[u,258,7],[u+7,263,7],
+      [u+9,250,7],[u+5,229,7],[u+3,215,7],[u,211,7]],.46,pen,true)
+  }
+  g.path([[37,253,8],[39,266,8],[41,274,8],[48,272,8],[49,263,7],[47,260,6]],.81,thin,true)
   const f=block(root,-244,21,east,225,397,236,clay)
+  for(let i=6;i<85;i+=5.3){
+    const u=Math.min(71,i)
+    f.path([[-.4,1,-i],[-.4,u+1,-i+u]],.38,thin)
+  }
   // Corrugated zinc, rainhead, eaves and diagonal hatching on the returns.
-  for(let x=2;x<224;x+=5.9){
+  for(let x=2;x<224;x+=5.7){
     f.path([[x,1,.29],[x+jitter(.37),58,.24],[x,175,.27],[x,225,.28]],.38,thin)
     if(x<56||x>194)f.path([[x+1.4,47,.24],[x+1.4,175,.22]],.31)
   }
@@ -106,7 +131,7 @@ function workshop(root){
   for(let u=130;u<202;u+=6)f.path([[u,245,10.6],[u+4,250,10.6]],.57)
   windowBay(f,77,102,114,79,4,true,seawash,cement)
   canopy(f,72,83,129,16,tileInk)
-  f.pipe([[6,0,7],[6,104,7],[7,234,6],[7,388,6],[10,395,9]],3.7,steel)
+  f.pipe([[6,0,7],[6,104,7],[7,234,6],[7,388,6],[10,395,9]],2.22,cement)
   f.pipe([[10,54,4],[16,90,5],[16,131,5],[44,131,4],[44,178,4],[39,189,7],[39,241,7]],1.72,steel)
   for(const v of [47,108,156,198,238,264,333,381])f.tile(2,v,11,2.8,11,metal,11,.46)
   f.pipe([[1,277,9],[1,338,9],[1,354,9],[9,355,9],[14,327,9],[14,217,9],[49,217,9],[49,169,9],[64,169,9]],1.86,steel)
@@ -146,7 +171,7 @@ function neighbor(root,x,z,w,h,sign=0){
   return f
 }
 function nearRight(root){
-  const f=block(root,172,-954,west,433,271,275,chalk)
+  const f=block(root,158,-954,west,433,271,275,chalk)
   for(let i=0;i<4;i++){
     const x=7+104*i
     windowBay(f,x+7,43,75,65,4,true,faded,chalk)
@@ -172,6 +197,13 @@ function nearRight(root){
 }
 function highrise(root,x,z,w,h,d,m=chalk){
   const f=block(root,x,z,0,w,h,d,m)
+  // Pick out broken roof lines and the deep jambs in the pale skyline.
+  f.path([[0,h,.72],[.4,h*.71,.8],[.5,h*.25,.73],[0,0,.68],[w*.58,.61,.64],[w,.4,.71],[w,h*.32,.8]],1.28)
+  if(h>400){
+    f.path([[w*.1,36,.7],[w*.3,33,.7],[w*.42,36,.7]],1.18)
+    f.path([[w*.1,37,.7],[w*.1,57,.7]],1.48)
+    f.path([[w*.49,38,.7],[w*.59,32,.7],[w*.78,41,.7],[w*.8,56,.7]],1.41)
+  }
   const edge=x<0?east:west
   const g=face(f.node,x<0?w:0,0,x<0?0:-d,edge)
   const n=Math.floor(w/36)
@@ -226,8 +258,8 @@ export function city(root){
     [-70,-1275,153,331,175],[94,-1270,149,401,156]]){
     highrise(root,...lot)
   }
-  for(const [x,y,z,w] of [[-430,665,-1514,152],[-258,571,-1615,104],[-146,604,-1572,140],
-    [10,511,-1619,76],[95,661,-1530,98],[201,515,-1560,86],[306,802,-1590,129],[449,601,-1606,136]]){
+  for(const [x,y,z,w] of [[-430,665,-1514,152],[-258,571,-1615,104],[-146,636,-1572,140],
+    [10,511,-1619,76],[95,680,-1530,98],[201,515,-1560,86],[313,858,-1590,139],[449,601,-1606,136]]){
     highrise(root,x,z,w,y,114)
   }
   return terminal
@@ -236,10 +268,10 @@ export function city(root){
 // Metal cabinet. Its stocked vending bays, cash mechanism, side and feet
 // stay attached to the same frame, including when viewed from behind.
 export function market(root){
-  const sienna=wash('#c26140',.94)
-  const machine=group(root,-207,4,8)
-  machine.rotation.y=1.28
-  machine.scale.setScalar(.58)
+  const sienna=wash('#d67851',.98)
+  const machine=group(root,-204,4,32)
+  machine.rotation.y=1.22
+  machine.scale.set(.65,.517,.74)
   const F=face(machine,-33.5,166,18)
   F.tile(0,0,67,161,0,terracotta,36,.75)
   F.tile(3,3,62,154,1,sienna,.9,.64)
@@ -264,7 +296,11 @@ export function market(root){
   F.tile(49,92,3,5,4,dark)
   F.tile(42,101,8,9,4,black,2)
   F.tile(45,118,6,4,3,buff,1)
-  F.tile(15,145,38,8,3,black,1.7,.51)
+  F.tile(14,147,40,6,3,black,1.7,.51)
+  F.path([[9,155,3.5],[13,148,3.5],[22,144,3.5],[40,143,3.5],[51,146,3.5],[57,152,3.5]],.82,pen,true)
+  F.path([[12,155,3.5],[32,155,3.5],[57,154,3.5]],.88)
+  F.path([[41,88,3.6],[55,88,3.6],[56,97,3.6],[51,97,3.6],[47,93,3.6],[43,92,3.6]],.74)
+  F.path([[47,103,5],[45,104,5],[44,109,5],[47,108,5]],.65,light)
   for(let i=0;i<3;i++){
     for(let j=0;j<7;j++){
       const x=8+j*7.36,v=11+i*24
@@ -276,30 +312,40 @@ export function market(root){
 
   const A=face(F.node,-.26,0,-36,west)
   A.tile(0,0,36,161,0,sienna,.59,.57)
-  A.path([[24,20,.3],[24,112,.3]],.72,light)
-  for(let i=0;i<6;i++){
-    const y=29+8*i
-    A.path([[7,y+1,.5],[14,y-1,.5],[19,y+3,.5],[11,y+5,.5],[8,y+3,.5],[18,y+2,.5]],.51,light,true)
-  }
-  for(let i=0;i<7;i++)A.path([[5,127+i*3,.5],[26,127+i*3,.5]],.54)
+  A.path([[25,20,.4],[25.5,82,.4],[25,112,.4]],.77)
+  // A hand-lettered ribbon of loops and angled dry strokes, with a fine
+  // paper reserve showing through the dark script on the end panel.
+  const logo=[[13,44],[19,40],[18,34],[13,32],[8,35],[6,44],[11,50],[18,46],[15,44],[9,52],[8,57],
+    [14,61],[18,56],[14,53],[10,59],[14,65],[19,62],[13,62],[8,67],[9,73],[17,71],[18,67],
+    [12,66],[10,70],[12,76],[19,82],[14,82],[8,78],[8,85],[16,92],[20,87],[17,80],[15,91],[9,94]]
+  A.path(logo.map(([u,v])=>[u,v,.7]),1.64,pen,true)
+  A.path(logo.map(([u,v])=>[u,v,2]),.54,light,true)
+  A.path([[6,27,1],[10,58,1],[6,96,1]],.54,thin,true)
+  for(let i=0;i<3;i++)A.path([[5,147+i*3,.5],[26,147+i*3,.5]],.54)
   for(let j=0;j<2;j++){
-    const body=group(root,-215,3,-25-j*22)
+    const body=group(root,-201,3,-7-j*22)
     vertical(body,cement,0,18,0,9.3,36,18,7.4)
     vertical(body,ivory,0,37,0,8.2,5.7,18,10)
     box(body,dark,0,37,8.7,9,1.8,2)
+    for(let i=0;i<2;i++)nib(body,[[-9,33+6*i,1],[-6,33+6*i,7],[0,33+6*i,9],[8,33+6*i,6]],.48)
+    nib(body,[[-3,29,8],[1,31,8],[5,28,8]],.59)
   }
-  for(const [x,z,w,layers,m] of [[-214,142,22,2,metal],[-214,118,26,2,buff],[-209,163,19,1,red]]){
+  for(const [x,z,w,layers,m] of [[-223,166,18,2,metal],[-217,144,24,2,buff],[-214,178,17,1,washedPlaster]]){
     for(let j=0;j<layers;j++){
-      const f=face(root,x-w*.5,4+(j+1)*16,z,.72)
+      const f=face(root,x-w*.5,4+(j+1)*16,z,1.08)
       f.tile(0,0,w,16,0,m,16,.31)
       f.tile(1,1,w-2,6,.43,dark,.52,.35)
       f.tile(2,8,w-4,6,.4,m,.44,.28)
       f.tile(0,0,w,1.46,1,steel,17,.31)
+      f.tile(2,9,w-4,5,.73,w===17?red:m,.45,.31)
+      const side=face(f.node,-.1,0,-16,west)
+      for(let a=0;a<3;a++)side.tile(1+5*a,2,4,9,.1,dark,.3,.41)
+      side.path([[1,13,.48],[14,13,.48]],.46)
       for(let i=0;i<4;i++){
         f.path([[3+i*3,2,.84],[4+i*3,5,.89]],.29,light)
         f.path([[4+i*3,11,.7],[5+i*3,9,.75],[6+i*3,12,.72],[4+i*3,13,.71]],.29)
       }
-      if(j+1===layers&&w===26){
+      if(j+1===layers&&w===24){
         vertical(f.node,clay,17,5,-7,2.1,11,10)
         vertical(f.node,clay,17,12,-7,1.38,4,10)
       }
@@ -310,9 +356,9 @@ export function market(root){
 // The van's wheelbase is 2.3 m. Glazing follows the roof taper and the
 // tailgate, windscreens and mirrors all attach to the body shell.
 export function car(root,milk=wash('#fff7f0',.9)){
-  const c=group(root,-136,1,-259)
+  const c=group(root,-153,1,-236)
   c.rotation.y=-.097
-  c.scale.set(1.05,1.05,1.24)
+  c.scale.set(1,1,1.14)
   const tire=skin('#332e3b','#201e2e')
   function panel(pts,m){
     const idx=[]

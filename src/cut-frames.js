@@ -40,5 +40,5 @@ export function createCutFrames(){
 
 export function clipMode(settings,solo){
   if(settings.topology||solo&&!settings.clipModels)return 0
-  return {world:1,object:2,screen:3}[settings.clipSpace]??0
+  return {world:1,object:2,screen:3,frame:4}[settings.clipSpace]??0
 }

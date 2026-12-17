@@ -5,15 +5,19 @@ fn washDirection(v: vec3f) -> vec3f {
 
 // The triplanar variant uses bind-pose coordinates. Its granulation stays on
 // a sleeve through each pose, even when the camera rotates around the figure.
-fn meshWash(input: Vertex, offset: vec2f, frequency: f32) -> vec4f {
+fn surfaceSample(tex:texture_2d<f32>, input:Vertex, offset:vec2f, frequency:f32) -> vec4f {
   let axis = abs(washDirection(input.axis));
   let weights = axis * axis * axis * axis;
   let w = weights / max(dot(weights, vec3f(1.0)), 0.0001);
   let p = input.rest * (frame.mode.w * frequency);
-  return textureSampleLevel(pigmentMap, washSampler, p.yz + offset, 0.0) * w.x
-       + textureSampleLevel(pigmentMap, washSampler, p.zx + offset, 0.0) * w.y
-       + textureSampleLevel(pigmentMap, washSampler, p.xy + offset, 0.0) * w.z;
+  return textureSampleLevel(tex, washSampler, p.yz + offset, 0.0) * w.x
+       + textureSampleLevel(tex, washSampler, p.zx + offset, 0.0) * w.y
+       + textureSampleLevel(tex, washSampler, p.xy + offset, 0.0) * w.z;
 }
+fn meshWash(input:Vertex, offset:vec2f, frequency:f32) -> vec4f {
+  return surfaceSample(pigmentMap,input,offset,frequency);
+}
+@group(2) @binding(7) var paperStock:texture_2d<f32>;
 fn washLayer(input: Vertex, offset: vec2f, strategy: u32) -> vec4f {
   let frequency = select(1.,frame.brush.y,frame.brush.x==0.);
   if (strategy == 2u) {return meshWash(input,offset,frequency);}
@@ -128,6 +132,7 @@ fn clothBloom(input:Vertex,marks:vec4f)->vec3f {
 struct Deposit {
   @location(0) pigment: vec4f,
   @location(1) flow: vec4f,
+  @location(2) relief: f32,
 }
 
 // A stable front on each piece of the model. Large petals follow the cut
@@ -161,14 +166,14 @@ fn edgeFlow(input:Vertex,field:vec2f) -> vec2f {
   return vec2f(.5+shift,speed);
 }
 
-// Lay a single wet stroke across neighbouring forms. Its broad front
-// lives on the sheet. A smaller granulation follows the world, so that
-// the wash continues across joints without assigning each part a stamp.
-// Neither the field nor the pigment depends on the visible face normal.
+// Project a shared wash through neighbouring forms in the same world
+// coordinates so the front crosses seams and stays put during camera moves.
 fn sharedWash(input:Vertex) -> vec4f {
-  let uv=(input.pos.xy-.5*frame.screen.xy)*frame.optics.x/frame.screen.y;
-  let p=vec2f(uv.x+.17*uv.y,uv.y-.17*uv.x)*frame.brush.yz;
   let world=input.world*frame.mode.w;
+  let page=(input.pos.xy-.5*frame.screen.xy)*frame.optics.x/frame.screen.y;
+  let field=vec2f(world.x+.73*world.z,-world.y+.46*world.z);
+  let uv=select(page,field,frame.mode.x==2.);
+  let p=vec2f(uv.x+.17*uv.y,uv.y-.17*uv.x)*frame.brush.yz;
   let grit=textureSampleLevel(washMap,washSampler,world.xy+.43*world.zx,0.).rg-.5;
   let wick=textureSampleLevel(washMap,washSampler,p*2.7,0.).rg-.5;
   let front=textureSampleLevel(washMap,washSampler,p*.84+.088*wick,0.).rg-.5;
@@ -179,9 +184,35 @@ fn sharedWash(input:Vertex) -> vec4f {
   return vec4f(grain.rgb+.17*grit.x,clamp(tide,-.65,.65));
 }
 
+// Two occluded washes share the same dark ground. The crests of the
+// pigment break both cast edges without re-shading each face by its normal.
+fn nightPools(input:Vertex,marks:vec4f)->vec3f {
+  let p=input.world*frame.mode.w;
+  let wick=textureSampleLevel(washMap,washSampler,1.82*vec2f(p.x+.61*p.z,p.y+.83*p.z),0.).rg-.5;
+  let tooth=(dot(marks,vec4f(.19,.21,.1,.24))+.24*wick.g)*frame.style.y;
+  let flicker=draw.glaze.w;
+  let occlusion=saturate(2.*frame.lighting.y);
+  let skyEdge=input.layers.z+tooth*6.;
+  let tubeEdge=input.undertone+tooth*7.;
+  let cool=smoothstep(-1.3,1.3,skyEdge);
+  let warm=smoothstep(-1.25,1.25,tubeEdge);
+  let exposed=smoothstep(.26,.44,input.layers.x+.39*tooth);
+  let blue=mix(.85,mix(.27*draw.accent.w,1.,cool),occlusion);
+  let direct=warm*exposed*(.72+.28*input.layers.x);
+  let bounced=input.layers.y*(warm+(1.-warm)*(1.-smoothstep(.24,.48,input.layers.y))*.7);
+  let amber=mix(warm*.93*draw.accent.w,max(direct,bounced),occlusion);
+  var col=mix(draw.accent.rgb,draw.reflected.rgb,blue*.91);
+  col=mix(col,draw.glaze.rgb*(.55+.45*flicker),amber);
+  let tide=1.-smoothstep(0.,2.6,min(abs(tubeEdge),abs(skyEdge)));
+  let stain=(marks.a+.78*wick.r+.19*tide)*frame.style.x*(.65+.35*frame.brush.w);
+  return col-stain*mix(vec3f(.21,.23,.28),vec3f(.25,.25,.21),amber);
+}
+
 @fragment
 fn wash(input: Vertex) -> Deposit {
 
+  // Fade subpixel fibres before they alias on distant or grazing surfaces.
+  let footprint=length(fwidth(input.rest))*frame.mode.w*1.38*f32(textureDimensions(paperStock).x);
   let distanceToCut=cutDistance(input);
   // Reserve a narrow band in the depth guide around the cut. Otherwise
   // the discontinuity against whatever lies behind it would get a nib.
@@ -191,7 +222,7 @@ fn wash(input: Vertex) -> Deposit {
     // From below, this hides the inside of the bust and the far seams.
     // Zero nib pressure, coverage and surface alpha leave just the sheet.
     if(frame.clip.x==2.){
-      return Deposit(vec4f(frame.paper.rgb,0.),vec4f(.5,.5,0.,0.));
+      return Deposit(vec4f(frame.paper.rgb,0.),vec4f(.5,.5,0.,0.),.5);
     }
     discard;
   }
@@ -216,7 +247,8 @@ fn wash(input: Vertex) -> Deposit {
   let pickup=select(0.,input.anchor.w*9.47,soft && strategy==2u);
   let seed = draw.info.x + fract(max(-draw.params.z,0.)*.61803399)*43.21 + pickup;
   let off = select(fract(vec2f(0.443, 0.782) * seed), vec2f(0.0), strategy == 0u);
-  let washWeight=draw.wash.w;
+  let night=draw.reflected.w<0.;
+  let washWeight=select(draw.wash.w,1.,night);
   var marks=vec4f(0.);
   if(washWeight<1.){
     let pool = washLayer(input, off, strategy);
@@ -289,9 +321,10 @@ fn wash(input: Vertex) -> Deposit {
   if (region == 5u) {
     if(frame.lighting.x==1.){
       let spark=smoothstep(.976,.994,dot(N,normalize(vec3f(-.48,.58,.67))));
-      let q=clamp(vec2i(input.pos.xy+8.*N.xy),vec2i(0),vec2i(frame.screen.xy)-1);
-      let through=textureLoad(opticalMap,q,0).rgb;
       if(draw.base.b>.6){
+        // Coffee uses lighting.w for drop distortion, zero for clear mobile glass.
+        let q=clamp(vec2i(input.pos.xy+frame.lighting.w*N.xy),vec2i(0),vec2i(frame.screen.xy)-1);
+        let through=textureLoad(opticalMap,q,0).rgb;
         col=mix(through,col,.22+.55*(1.-N.z));
       }else{
         let path=input.undertone*max(.18,N.z);
@@ -310,6 +343,7 @@ fn wash(input: Vertex) -> Deposit {
     col=room.rgb;
     contact=room.a;
   }
+  else if (night) { col=nightPools(input,marks); }
   else if (frame.lighting.y>0.) { col=castWash(col,input.world,marks,N,region); }
 
   let firstCoat=col;
@@ -450,6 +484,18 @@ fn wash(input: Vertex) -> Deposit {
   let coverage=(1.-missing)*frame.style.z;
   // A completely lifted deposit also needs blank RGB. Bilinear filtering
   // otherwise pulls hidden jacket blue into the edge of the paper.
+  var relief=.5;
+  let strength=frame.stock.x*(1.-smoothstep(2.,7.,footprint));
+  if(strength>0. && coverage>0.){
+    let stock=surfaceSample(paperStock,input,vec2f(0.),1.38);
+    let lum=dot(col,vec3f(.25,.64,.11));
+    // Inclusions belong to bare paper. Keep only the fibre relief on forms.
+    let tooth=paperFiber(vec4f(stock.rgb,0.),lum);
+    let pickup=frame.stock.y*(1.-smoothstep(.77,.985,lum))*smoothstep(.005,.2,lum);
+    let grit=(stock.b-.5)*.88+(stock.g-.5)*.2;
+    let grain=tooth+pickup*(grit*(.22-.12*lum+.61*abs(marks.b))+.44*tooth);
+    relief+=strength*dot(grain,vec3f(.25,.64,.11));
+  }
   col=mix(frame.paper.rgb,col,smoothstep(0.,.04,coverage));
   // Local overlap pressure also applies on painted surfaces, e.g. the
   // return of a sliding lid into the face. For a reserved garment the
@@ -469,7 +515,7 @@ fn wash(input: Vertex) -> Deposit {
   // Include rigid head-mounted skin as well as the skinned body.
   let figure=(draw.params.x>.5 || region==0u) && frame.flow.z==0. && frame.lighting.x<2.;
   let wetEdge=select(select(1.,.5+.5*contact,frame.flow.z==0.),.375,figure);
-  return Deposit(vec4f(saturate(col),seam),vec4f(edge,coverage,select(wetEdge,.25,cutLip)));
+  return Deposit(vec4f(saturate(col),seam),vec4f(edge,coverage,select(wetEdge,.25,cutLip)),relief);
 }
 
 @group(2) @binding(2) var opticalMap:texture_2d<f32>;

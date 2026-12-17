@@ -11,6 +11,15 @@ struct Facet {
 struct Hit {
   t:f32, normal:vec3f, material:u32,
 }
+// In the mobile drawing the glass and water are transparent washes over
+// the nearest solid. Both are collected during the same visibility query.
+struct ClearLayers {
+  pane:Hit, liquid:Hit,
+}
+fn nearestLayer(layers:ClearLayers)->Hit {
+  if(layers.liquid.t<layers.pane.t){return layers.liquid;}
+  return layers.pane;
+}
 @group(0) @binding(0) var<storage,read> hierarchy:array<BVHNode>;
 @group(0) @binding(1) var<storage,read> facets:array<Facet>;
 
@@ -21,9 +30,14 @@ fn octNormal(bits:u32)->vec3f {
   return normalize(vec3f(p+fold,z));
 }
 
+fn surfaceHit(t:f32,tri:Facet,w:vec3f)->Hit {
+  let n=octNormal(tri.na)*w.x+octNormal(tri.nb)*w.y+octNormal(tri.nc)*w.z;
+  return Hit(t,normalize(n),tri.material);
+}
+
 // Traverse without a per-ray stack. On a slab miss the skip link takes
 // us directly to the next sibling, possibly several levels up.
-fn traceRange(origin:vec3f,direction:vec3f,limit:f32,start:u32,end:u32)->Hit {
+fn traceRange(origin:vec3f,direction:vec3f,limit:f32,start:u32,end:u32,layers:ptr<function,ClearLayers>)->Hit {
   let inv=1./select(direction,vec3f(1e-9),abs(direction)<vec3f(1e-9));
   var closest=limit;
   var index=0u;
@@ -53,6 +67,14 @@ fn traceRange(origin:vec3f,direction:vec3f,limit:f32,start:u32,end:u32)->Hit {
       let uv=vec2f(dot(crossRay,tri.ac),-dot(crossRay,tri.ab))/det;
       let w=vec3f(1.-uv.x-uv.y,uv);
       if(all(w>=vec3f(-1e-6))){
+        if(simpleGlass && tri.material==glass){
+          if(t<(*layers).pane.t){(*layers).pane=surfaceHit(t,tri,w);}
+          continue;
+        }
+        if(simpleGlass && tri.material==water){
+          if(t<(*layers).liquid.t){(*layers).liquid=surfaceHit(t,tri,w);}
+          continue;
+        }
         closest=t;
         index=j;
         weights=w;
@@ -60,11 +82,10 @@ fn traceRange(origin:vec3f,direction:vec3f,limit:f32,start:u32,end:u32)->Hit {
     }
   }
   if(closest==limit){return Hit(limit,vec3f(0.),0u);}
-  let tri=facets[index];
-  let n=octNormal(tri.na)*weights.x+octNormal(tri.nb)*weights.y+octNormal(tri.nc)*weights.z;
-  return Hit(closest,normalize(n),tri.material);
+  return surfaceHit(closest,facets[index],weights);
 }
 
 fn trace(origin:vec3f,direction:vec3f,limit:f32)->Hit {
-  return traceRange(origin,direction,limit,0u,arrayLength(&hierarchy));
+  var unused:ClearLayers;
+  return traceRange(origin,direction,limit,0u,arrayLength(&hierarchy),&unused);
 }

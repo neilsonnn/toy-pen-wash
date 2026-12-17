@@ -1,4 +1,16 @@
 // A clipping edge is a physical cut through paint, depth and all ink.
+// Signed distance to the closest side. Fixed borders use equal padding in
+// pixels, while a scene change moves each side by a fraction of its length.
+fn frameMargin(pos:vec2f,size:vec2f,inset:vec2f) -> f32 {
+  let sides=min(pos,size-pos)-inset;
+  return min(sides.x,sides.y);
+}
+
+fn paperFiber(stock:vec4f,luma:f32) -> vec3f {
+  let pulp=(stock.r-.5)*(.106+.094*(1.-luma))+(stock.g-.5)*.039;
+  return vec3f(pulp-stock.a*.32)+vec3f(.072,.024,-.034)*(stock.b-.5);
+}
+
 // All frequencies and the sixteen optional offsets live in the cut frame.
 fn edgeOffset(t:f32, heights:array<vec4f,4>) -> f32 {
   let x=clamp(t,0.,1.)*15.;

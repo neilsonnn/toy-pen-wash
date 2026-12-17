@@ -1,10 +1,12 @@
+import { minimumZoom } from './lens.js'
+import { installLensZoom } from './lens-zoom.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Vector2 } from 'three'
-import { studies,initial,loadStudy } from './studies.js'
+import { studies,initial,loadStudy,paperDefaults } from './studies.js'
 import { makeRenderer } from './renderer.js'
 import { timelineFps } from './wash-cycle.js'
 import { advancePhysics, createPlayback, defaultPlayback, rhythms } from './character-time.js'
-import { makeRecording,reelFrame,reelScenes } from './recording.js'
+import { makeRecording,reelFrame,reelScenes,reelCutTime } from './recording.js'
 import { makeViews,makeTurnaround } from './views.js'
 import { makeStudio } from './studio.js'
 import { makePicker } from './picker.js'
@@ -20,21 +22,27 @@ const $=q=>document.querySelector(q)
 const divider=$('#divider')
 const query=new URLSearchParams(location.search)
 const playback={...defaultPlayback}
+const environmentPaper={}
 delete playback.cardOrbit
 if(query.has('cards')){
   const rhythm=query.get('cards')
   playback.cardOrbit=rhythm!=='0'
+  playback.holdObjects=playback.cardOrbit
   playback.cardLock=rhythm==='locked'
-  if(Object.hasOwn(rhythms,rhythm))playback.cardRhythm=rhythm
+  if(Object.hasOwn(rhythms,rhythm))playback.animationRhythm=rhythm
 }
 const aspectOf=study=>study.aspect??1456/816
 let referenceAspect,recording,reel=false
-const art=$('#art'), compare=$('#comparison'), original=$('#original')
+const frame=$('#frame'),art=$('#art'), compare=$('#comparison'), original=$('#original')
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
+const closeSeconds=.29,openSeconds=.31
+let incoming=null,wipeProgress=0
+const edgeAmount=()=>current.paperDefaults ? .08 : .28
 let renderer,current,settings,scene,orbit,refresh,views,gui,picker
 let turnaround,selection=0
 let dirty=true,playing=true,lifting=false,portrait=false,failed=false
 let cameraMoved=false,seeking=false,viewTime=0
-let grab,reelGrab,notes,step=0,time=0,previous=0,split=50
+let disposeZoom,grab,reelGrab,notes,step=0,time=0,previous=0,split=50
 
 // Commands shared by lil-gui and keyboard shortcuts. Model, lens and paint
 // values are bound directly to the active scene's settings in the GUI.
@@ -66,8 +74,8 @@ const ui={
   },
   get edge(){return !settings.vignette?0:settings.surfaces?2:1},
   set edge(mode){
-    settings.vignette=mode?(settings.vignette||.28):0
-    if(mode)settings.surfaces=mode===1?0:.89
+    settings.vignette=mode?(settings.vignette||edgeAmount()):0
+    if(mode)settings.surfaces=mode===1?0:(current.paperDefaults??paperDefaults).surfaces
     change()
   },
   get split(){return compare.hidden||recording?.active?0:split},
@@ -108,6 +116,11 @@ function change(){
   if(scene.refit && scene.refit(settings.shape,settings.marks)){
     scene.lines=viewLines(scene.scene,scene.camera)
   }
+  orbit.minZoom=minimumZoom(settings)
+  if(scene.inputCamera.zoom<orbit.minZoom){
+    scene.inputCamera.zoom=orbit.minZoom
+    scene.inputCamera.updateProjectionMatrix()
+  }
   renderer.apply(settings,current)
   notes?.refresh()
   refresh()
@@ -135,10 +148,13 @@ function project(native=false){
   const {width,height}=art.getBoundingClientRect()
   if(!width||!height)return
   const aspect=width/height
-  const {camera}=scene
+  const camera=scene.inputCamera
   // Fit the painting and the camera to the same inset, even before the wipe opens.
   const inset=.04*Math.min(width,height)
-  const pageHeight=Math.min(height-2*inset,(width-2*inset)/referenceAspect)
+  // A steep wide-angle view can reach its vertical limit before the full
+  // reference fits. Crop the sides of the painting and live view together.
+  const minHeight=scene.maxVerticalFov?height*current.span/(2*Math.tan(scene.maxVerticalFov*Math.PI/360)):0
+  const pageHeight=Math.max(minHeight,Math.min(height-2*inset,(width-2*inset)/referenceAspect))
   const fit=height/pageHeight
   const framed=current.ref&&!views?.solo
   const minWidth=views?.solo?Math.max(views.minAspect,portrait?.75:.53):scene.minAspect??1.16
@@ -160,7 +176,7 @@ function project(native=false){
   compare.style.setProperty('--page-height',current.ref?pageHeight+'px':'100%')
   // Keep the lens's unit radius pinned to the original corners, including
   // when they fall well inside a phone or ultrawide display.
-  settings.lensExtentSq=framed?
+  settings.fittedExtentSq=framed?
     fit*fit*(aspect*aspect+1)/(referenceAspect*referenceAspect+1):1
   dirty=true
 }
@@ -175,14 +191,18 @@ function prepareStudy(study){
   study.live=study.create()
   study.live.ready?.then(()=>{if(current===study)dirty=true},fail)
   const {scene,camera,target}=study.live
-  const range=camera.isOrthographicCamera?1:camera.position.distanceTo(target)
+  // OrbitControls owns a separate camera so its pointer and wheel events
+  // can't move the renderer, pick rays or labels between camera drawings.
+  study.live.inputCamera=camera.clone(false)
+  study.live.cameraDistance=camera.position.distanceTo(target)
+  const range=camera.isOrthographicCamera?1:study.live.cameraDistance
   study.homeDistance=range
   study.span=camera.isOrthographicCamera?
     (camera.right-camera.left)/aspectOf(study):2/camera.projectionMatrix.elements[5]
   study.referencePlane={origin:target.clone(),height:study.span*range}
   study.live.lines=viewLines(scene,camera)
   study.live.clock=createPlayback()
-  study.settings=initial(study,playback)
+  study.settings=initial(study,playback,environmentPaper)
 }
 
 function switchStudy(study,fromReel=false) {
@@ -199,6 +219,7 @@ function switchStudy(study,fromReel=false) {
     grab=notes=null
     setLifting(false)
     resetCamera()
+    disposeZoom()
     orbit.dispose()
     refresh=null
   }
@@ -217,21 +238,21 @@ function switchStudy(study,fromReel=false) {
   settings=current.settings
   if(previous){
     settings.strategy=previous.strategy
-    settings.redraw=previous.redraw
-    settings.inkRedraw=previous.inkRedraw
+    settings.paperOnMesh=previous.paperOnMesh
     settings.repaintMotion=previous.repaintMotion
     settings.inkVariation=previous.inkVariation
+    settings.scrawlScale=previous.scrawlScale
     settings.linkPaper=previous.linkPaper
     if(previous.linkPaper){
-      for(const k of ['vignette','surfaces','patchSize','torn','softness','keepInk','worldCut','slope','bottomCut','clipSpace','clipRoll','clipTilt','clipRough','clipModels','clipProfile'])settings[k]=previous[k]
+      for(const k of Object.keys(paperDefaults))settings[k]=previous[k]
     }
   }else{
     const edge=Number(query.get('edge'))
     if(edge>0&&edge<=1)settings.vignette=edge
   }
   scene=current.live
-  // Start the traffic lights, eye and other moving landmarks at their
-  // reference poses. A requested hold or the reel's clock takes precedence.
+  // Start moving landmarks at their reference poses. A requested hold
+  // or the reel's clock takes precedence.
   if(!fromReel&&(scene.loopSeconds||study.openingPose))time=0
   const box=!!scene.lab
   const interaction=scene.interaction??scene.lab
@@ -244,7 +265,7 @@ function switchStudy(study,fromReel=false) {
     if(query.get('light')==='light')settings.dark=false
     if(query.has('unpaint'))settings.notes=false
   }
-  orbit=new OrbitControls(scene.camera,art)
+  orbit=new OrbitControls(scene.inputCamera,art)
   // OrbitControls installs an inline "auto" cursor. The drawing surface
   // owns its pointer, grab and paint-lifting states.
   art.style.removeProperty('cursor')
@@ -267,14 +288,15 @@ function switchStudy(study,fromReel=false) {
     notes=makeBoxNotes(art,scene,settings,change)
   }
   orbit.update()
-  if(interaction)grab=grabControls(art,{lab:interaction,camera:scene.camera},settings,orbit,()=>!reel&&!lifting)
+  disposeZoom=installLensZoom(art,orbit,()=>grab?.end())
+  if(interaction)grab=grabControls(art,scene,settings,orbit,()=>!reel&&!lifting)
   orbit.saveState()
   views=makeViews(scene,current.id,orbit)
   if(views.list.length)views.set(0)
   orbit.addEventListener('change',()=>{
     // A low camera aimed uphill can dolly through the street even with
     // a polar limit. Let it slide along the road on the way back out.
-    const {camera,minCameraHeight,cameraBounds}=scene
+    const {inputCamera:camera,minCameraHeight,cameraBounds}=scene
     if(cameraBounds&&!cameraBounds.containsPoint(camera.position)){
       camera.position.clamp(cameraBounds.min,cameraBounds.max)
       camera.lookAt(orbit.target)
@@ -288,7 +310,7 @@ function switchStudy(study,fromReel=false) {
   orbit.addEventListener('start',stopTurnaround)
   orbit.enabled=!lifting
   recording=makeRecording({
-    frame:$('#frame'),comparison:compare,image:original,study:current,aspect:referenceAspect,settings,
+    frame,comparison:compare,image:original,study:current,aspect:referenceAspect,settings,
     begin(){
       if(lifting)setLifting(false)
       if(settings.topology||settings.lineOnly){
@@ -384,7 +406,9 @@ divider.addEventListener('pointerdown',e=>{
 })
 divider.addEventListener('pointermove',e=>{
   if(!divider.hasPointerCapture(e.pointerId))return
-  const {left,width}=(current.ref?original:compare).getBoundingClientRect()
+  const page=(current.ref?original:compare).getBoundingClientRect()
+  const left=Math.max(page.left,compare.getBoundingClientRect().left)
+  const width=Math.min(page.width,compare.clientWidth)
   moveDivider(Math.round((e.clientX-left)*100/width))
 })
 divider.addEventListener('lostpointercapture',()=>{if(!split)setCompare(false)})
@@ -422,7 +446,7 @@ window.addEventListener('keydown',e=>{
   if(e.target.id==='reveal'&&e.key.startsWith('Arrow'))return
   const key=e.key.toLowerCase()
   if(['p','m','j','k'].includes(key)&&e.repeat)return
-  const i=studies.indexOf(current)
+  const i=studies.indexOf(incoming??current)
   const controls={
     p:togglePlay,'0':resetCamera,f:picker.toggle,s:picker.togglePanel,h:picker.toggle,
     t:()=>{settings.topology=!settings.topology;change()},
@@ -435,15 +459,14 @@ window.addEventListener('keydown',e=>{
     arrowleft:()=>ui.scene=studies[i<=0?studies.length-1:i-1].id,
     arrowright:()=>ui.scene=studies[(i+1)%studies.length].id,
     b:()=>{if(notes||scene.interaction)resetBodies()},d:()=>{if(notes){settings.dark=!settings.dark;change()}},
-    g:()=>{settings.vignette=settings.vignette?0:.28;change()},
+    g:()=>{settings.vignette=settings.vignette?0:edgeAmount();change()},
     v:()=>frameView((views.active+1)%(views.list.length+1)),
     o:ui.toggleTurnaround,
     ',':()=>stepFrame(-1),'.':()=>stepFrame(1),
     '[':()=>{stopTurnaround();orbit.rotateLeft(Math.PI/12)},
     ']':()=>{stopTurnaround();orbit.rotateLeft(-Math.PI/12)},
   }
-  // Keep 0 available for camera reset as the gallery grows.
-  const shortcut=studies[e.shiftKey&&e.code==='Digit0'?9:Number(key)-1]
+  const shortcut=studies[Number(key)-1]
   if(shortcut)ui.scene=shortcut.id
   else if(controls[key]){e.preventDefault();controls[key]()}
 })
@@ -455,6 +478,7 @@ function endGrabTrack(){
 
 async function startReel(){
   const request=++selection
+  incoming=null
   await Promise.all(studies.map(loadStudy))
   if(request!==selection)return
   endGrabTrack()
@@ -474,15 +498,53 @@ async function startReel(){
     }
   }
 }
+
+// Only the moving cut uses display time. Keep it out of the scene settings,
+// so a paused drawing can still turn the page and retain its own paper cuts.
+function easeCut(t){
+  const x=Math.max(0,Math.min(1,t))
+  return x*x*(3-2*x)
+}
+function advanceWipe(elapsed){
+  if(reel){
+    const offset=time-reelCutTime(time)
+    wipeProgress=reducedMotion.matches?0:Math.max(0,1-Math.abs(offset)/(offset<0?closeSeconds:openSeconds))
+  }else if(incoming){
+    if(wipeProgress===1&&incoming.create){
+      // The outgoing page has already reached bare paper. Construct the
+      // next scene under the closed cut and open on its first drawing.
+      const study=incoming
+      incoming=null
+      switchStudy(study)
+      previous=0
+    }else wipeProgress=Math.min(1,wipeProgress+elapsed/closeSeconds)
+  }else wipeProgress=Math.max(0,wipeProgress-elapsed/openSeconds)
+  // Leave a brief beat of ink on paper. Reverse the sequence to draw
+  // the next scene before flooding it with color.
+  const wash=easeCut(wipeProgress/.43)
+  const ink=easeCut((wipeProgress-.5)/.5)
+  if(ink)frame.style.setProperty('--ink-cut',`inset(${ink*50}%)`)
+  else frame.style.removeProperty('--ink-cut')
+  if(wash)frame.style.setProperty('--page-cut',`inset(${wash*50}%)`)
+  else frame.style.removeProperty('--page-cut')
+  // A single scalar spans both non-overlapping phases in the ink pass.
+  return ink+wash
+}
 function animate(now){
   if(failed)return
   const elapsed=previous?Math.min((now-previous)/1000,.1):0
   if(!lifting)turnaround?.(elapsed)
   if(playing&&!(reel&&scene.lab&&!scene.lab.physics))time+=elapsed
   previous=now
+  const wasWiping=wipeProgress>0
+  let cut=0
+  if(incoming||wasWiping||reel){
+    try{cut=advanceWipe(elapsed)}catch(error){fail(error);return}
+  }
+  const wiping=wasWiping||cut>0
   if(!reel&&reelGrab)endGrabTrack()
   const held=!reel&&(scene.interaction??scene.lab)?.physics?.held
-  if(playing||dirty||held||cameraMoved||seeking||scene.clock.pending){
+  if(playing||dirty||held||cameraMoved||seeking||scene.clock.pending||wiping){
     let poseTime=scene.loopSeconds ? time%scene.loopSeconds : time
     if(reel){
       const shot=reelFrame(time)
@@ -498,8 +560,18 @@ function animate(now){
     if(playing||dirty)viewTime=poseTime
     else if(cameraMoved||scene.clock.pending)viewTime+=elapsed
     const drawing=scene.clock.sample(poseTime,settings,{
-      camera:scene.camera,force:dirty,moved:cameraMoved,viewSeconds:viewTime
+      camera:scene.inputCamera,force:dirty,moved:cameraMoved,viewSeconds:viewTime
     })
+    if(drawing.publishCamera){
+      scene.camera.copy(scene.inputCamera,false)
+      const projection=scene.camera.projectionMatrix.elements
+      settings.sensorDiagonal=Math.hypot(1/projection[0],1/projection[5])
+      settings.lensZoom=scene.camera.zoom
+      const crop=settings.streetLens?Math.max(1,settings.lensZoom):1
+      settings.lensExtentSq=(settings.fittedExtentSq??1)/(crop*crop)
+      scene.camera.updateMatrixWorld(true)
+      scene.cameraDistance=orbit.getDistance()
+    }
     // The reel hand follows the same held transform as its solid.
     if(reel&&scene.lab?.physics){
       reelGrab??=showGrabTrack(art,scene,settings)
@@ -514,9 +586,9 @@ function animate(now){
       scene.lines(undefined,drawing.view)
     }
     step=0
-    // Orthographic orbit zooms the lens. Perspective orbit dollies.
-    const zoom=scene.camera.isOrthographicCamera?scene.camera.zoom:current.homeDistance/orbit.getDistance()
-    if(drawing.present||presentPhysics)renderer.render(scene,drawing,settings,views.solo,zoom)
+    const zoom=scene.camera.zoom*(scene.camera.isPerspectiveCamera?current.homeDistance/scene.cameraDistance:1)
+    if(drawing.present||presentPhysics)renderer.render(scene,drawing,settings,views.solo,zoom,cut)
+    else if(wiping)renderer.wipe(cut)
     grab?.draw()
     notes?.draw()
     dirty=false
@@ -526,15 +598,20 @@ function animate(now){
   requestAnimationFrame(animate)
 }
 function studyFor(id){
-  if(id==='boss')id='smoker' // Preserve existing links.
+  // Preserve existing links when a scene is renamed.
+  if(id==='boss')id='smoker'
+  if(id==='audio')id='tapedeck'
   return studies.find(s=>s.id===id)??studies[0]
 }
 async function selectStudy(id){
   const request=++selection
-  const study=await loadStudy(studyFor(id))
+  const target=studyFor(id)
+  if(reel)ui.exitRecording()
+  incoming=target!==current&&!reducedMotion.matches?target:null
+  const study=await loadStudy(target)
   if(request!==selection)return
   if(study===current&&location.hash!=='#'+study.id)history.replaceState(null,'','#'+study.id)
-  switchStudy(study)
+  if(!incoming)switchStudy(study)
 }
 async function start(){
   const first=query.has('reel')?studies[0]:studyFor(location.hash.slice(1))

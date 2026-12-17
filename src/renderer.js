@@ -166,6 +166,7 @@ async function makePipelines(device,layouts) {
     const targets=[target]
     if(entryPoint==='drawing'||entryPoint==='lettering')targets.push({format:'r8unorm'})
     if(entryPoint==='wash'||additive)targets.push({format:'rgba8unorm',writeMask:additive||glaze?0:GPUColorWrite.ALL})
+    if(entryPoint==='wash'||additive)targets.push({format:'r8unorm',writeMask:additive||glaze?0:GPUColorWrite.ALL})
     return device.createRenderPipelineAsync({
       label:entryPoint,vertex,
       multisample:{count:entryPoint==='drawing'||entryPoint==='lettering'?inkSamples:1},
@@ -186,7 +187,7 @@ async function makePipelines(device,layouts) {
     label:'Live triangle topology',
     layout:device.createPipelineLayout({bindGroupLayouts:[layouts[0],layouts[1],layouts[4]]}),
     vertex:{module,entryPoint:'triangleCorner',constants:{vertexStride}},
-    fragment:{module,entryPoint:'clay',targets:[{format:'rgba8unorm'},{format:'rgba8unorm',writeMask:0}]},
+    fragment:{module,entryPoint:'clay',targets:[{format:'rgba8unorm'},{format:'rgba8unorm',writeMask:0},{format:'r8unorm',writeMask:0}]},
     primitive:{topology:'triangle-list',cullMode:'none'},
     depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'less-equal'}
   })
@@ -223,7 +224,7 @@ export async function makeRenderer(canvas,onLoss) {
     ]),
     groupLayout([{binding:0,...sampled},{binding:1,...sampler}]),
     groupLayout([{binding:2,...sampled},{binding:3,visibility:F,texture:{sampleType:'depth'}},
-      {binding:4,visibility:F,sampler:{type:'comparison'}}]),
+      {binding:4,visibility:F,sampler:{type:'comparison'}},{binding:7,...sampled}]),
     groupLayout([5,6].map(binding=>({binding,visibility:V,buffer:{type:'read-only-storage'}}))),
   ]
   const size=[sheetSize,sheetSize]
@@ -242,12 +243,12 @@ export async function makeRenderer(canvas,onLoss) {
   function buffer(size,usage=GPUBufferUsage.UNIFORM){
     return device.createBuffer({size,usage:usage|GPUBufferUsage.COPY_DST})
   }
-  const frame=new Float32Array(384), globals=buffer(frame.byteLength)
+  const frame=new Float32Array(388), globals=buffer(frame.byteLength)
   const fixed=washMap.createView()
   const surfaceBindings=view=>({view,common:bind(0,{buffer:globals},fixed,repeat,view)})
   const staticWash=surfaceBindings(fixed)
   const [pipelines,paper,ink,cycle,seedInk]=await Promise.all([
-    makePipelines(device,layouts),createPaperPass(device,washMap,paperMap),createGpuInk(canvas,onLoss,device),
+    makePipelines(device,layouts),createPaperPass(device,washMap,paperMap),createGpuInk(canvas,onLoss,device,paperMap.createView(),repeat),
     createWashCycle(device,repaint,surfaceBindings),inkDepthPipeline(device),upload
   ])
   const sampleMotion=createMotionWash()
@@ -257,7 +258,7 @@ export async function makeRenderer(canvas,onLoss) {
   const castView=castMap.createView()
   const compare=device.createSampler({...filter,compare:'less-equal'})
   const lightGroup=view=>device.createBindGroup({layout:layouts[3],entries:[
-    {binding:2,resource:view},{binding:3,resource:castView},{binding:4,resource:compare}
+    {binding:2,resource:view},{binding:3,resource:castView},{binding:4,resource:compare},{binding:7,resource:paperMap.createView()}
   ]})
   const castGroup=lightGroup(fixed)
   const opticalPasses=new WeakMap()
@@ -279,11 +280,11 @@ export async function makeRenderer(canvas,onLoss) {
   const rgb=new T.Color()
   const cards=createCardView()
   const cuts=createCutFrames()
-  let lowerEdge,figureEdge,sampleCamera
-  let painting,marks,flow,flowView,depth,colorView,inkView,zView,paperColor,frameId=0
+  let lowerEdge,figureEdge
+  let painting,marks,relief,reliefView,flow,flowView,depth,colorView,inkView,zView,paperColor,frameId=0
 
   let penSamples,penDepth,fillSamples,fills,fillView,inkPass,inkSurface
-  let output=[1,1],overscan=1
+  let output=[1,1],overscan=1,cube=false
   function resize(w,h){
     const dpr=Math.min(Math.max(window.devicePixelRatio,1.52),2.5,2280/w,3328/h)
     output=[Math.max(2,Math.round(w*dpr)),Math.max(2,Math.round(h*dpr))]
@@ -291,7 +292,9 @@ export async function makeRenderer(canvas,onLoss) {
   }
   function allocate(){
     const ratio=Math.min(overscan,3328/Math.max(...output))
-    const width=Math.ceil(output[0]*ratio),height=Math.ceil(output[1]*ratio)
+    const tile=Math.min(1108,Math.ceil(Math.max(...output)*.55))
+    const width=cube?3*tile:Math.ceil(output[0]*ratio)
+    const height=cube?2*tile:Math.ceil(output[1]*ratio)
     if(width===painting?.width&&height===painting.height)return
     const usage=GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING
     painting?.destroy()
@@ -299,6 +302,9 @@ export async function makeRenderer(canvas,onLoss) {
     marks?.destroy()
     fills?.destroy()
     flow?.destroy()
+    relief?.destroy()
+    relief=device.createTexture({label:'Paper relief',size:[width,height],format:'r8unorm',usage})
+    reliefView=relief.createView()
     painting=device.createTexture({label:'Pigments + overlap pressure',size:[width,height],format:'rgba8unorm',usage})
     depth=device.createTexture({label:'Silhouette depth',size:[width,height],format:'depth32float',usage})
     marks=device.createTexture({label:'Hand-drawn marks',size:[width,height],format:'rgba8unorm',usage})
@@ -329,7 +335,6 @@ export async function makeRenderer(canvas,onLoss) {
     frame[33]=height
   }
   function apply(settings,study){
-    sampleCamera=study.sampleCamera
     lowerEdge=study.lowerEdge
     figureEdge=settings.authored?figureReserve(study):null
     cuts.prepare(study,settings)
@@ -338,6 +343,7 @@ export async function makeRenderer(canvas,onLoss) {
     setPaint(frame,settings,study)
     frame.set(brushRecipe(settings),340)
     frame.set([settings.wetBands,settings.bristles],364)
+    frame.set([settings.paperOnMesh?settings.grain:0,settings.paperPickup??0],384)
     frame[275]=settings.backwash??0
     paperColor=frame.subarray(44,47)
     softbox.zoom=study.shadowZoom??1
@@ -353,8 +359,9 @@ export async function makeRenderer(canvas,onLoss) {
       frame[268]=settings.dark?3:2
       frame.set([settings.sourceSize,settings.power,settings.bounce,0],336)
     }
-    overscan=lensParameters(settings).overscan
-    frame[240]=overscan
+    const lens=lensParameters(settings)
+    cube=!!lens.cube
+    overscan=lens.overscan
     allocate()
   }
   function skin(o){
@@ -384,12 +391,9 @@ export async function makeRenderer(canvas,onLoss) {
       ]})
     }
     pass.setBindGroup(2,buffers.triangles)
-    pass.draw(buffers.count)
+    drawViews(pass,buffers.count,false,cube?painting.width/3:0)
   }
-  function render({scene,camera:liveCamera,lab,optics,sealCut=false},{time,ink:cel,wash:timing,redraw,view:sample},settings,solo=false,zoom=liveCamera.zoom){
-    // Architectural scenes hold one camera for the entire exposure.
-    // All geometry, including the sky, keeps its world transform.
-    const camera=sampleCamera&&settings.cardOrbit&&!settings.cardLock?sample:liveCamera
+  function render({scene,camera,lab,optics,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom,wipe=0){
     frameId++
     const wire=settings.topology
     // The isolated clay turntable shows the exact skinned surface.
@@ -404,10 +408,20 @@ export async function makeRenderer(canvas,onLoss) {
     const animatedWash=settings.strategy!==0
     scene.updateMatrixWorld(true)
     camera.updateMatrixWorld(true)
+    // With a sampled camera every object already shares the same view.
+    // Only continuous camera motion needs per-object reprojection.
+    const delayed=settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera
     cards.begin(camera,redraw,settings.cardLock)
     cards.projection.toArray(frame,368)
     camera.matrixWorldInverse.toArray(frame,0)
     camera.projectionMatrix.toArray(frame,16)
+    const lens=lensParameters(settings)
+    if(cube!==!!lens.cube){
+      cube=!!lens.cube
+      overscan=lens.overscan
+      allocate()
+    }
+    frame[240]=lens.overscan
     frame[34]=time
     frame[35]=cel
     frame[79]=Number(Boolean(camera.isOrthographicCamera))
@@ -423,7 +437,8 @@ export async function makeRenderer(canvas,onLoss) {
       // Track the last moving exposure even while inspecting topology.
       // A solid may come to rest before the paint is shown again.
       if(animatedWash&&(kind===0||kind===5)){
-        const stamp=settings.cardOrbit||settings.cameraRedraw||settings.refresh24?timing.base:sampleMotion(o,timing.motion,frame[39],settings.redraw>0,timing.base)
+        const stamp=settings.repaintMotion&&settings.washRedraw
+          ?sampleMotion(o,timing.motion,frame[39],true,timing.base):timing.base
         if(!wire){
           deposits.set(o,stamp)
           needed.add(stamp)
@@ -450,7 +465,7 @@ export async function makeRenderer(canvas,onLoss) {
     if(!wire&&optics){
       if(!opticalPasses.has(optics))opticalPasses.set(optics,optics(device))
       optical=opticalPasses.get(optics)
-      const holding=settings.cardOrbit&&(!cards.held.equals(camera.matrixWorldInverse)||!cards.projection.equals(camera.projectionMatrix))
+      const holding=delayed&&(!cards.held.equals(camera.matrixWorldInverse)||!cards.projection.equals(camera.projectionMatrix))
       frame[38]=Number(holding)
       const field=optical.render(encoder,camera,frame,settings,holding?cards:null)
       if(field!==opticalView){
@@ -459,6 +474,7 @@ export async function makeRenderer(canvas,onLoss) {
       }
       lighting=opticalGroup
       frame[268]=1
+      frame[271]=optical.dropOffset
     }
     const shadow=!wire&&!lab&&!optics&&settings.cast>0?encoder.beginRenderPass({
       label:'Painted cast shadows',
@@ -467,7 +483,8 @@ export async function makeRenderer(canvas,onLoss) {
     const surfacePass=()=>encoder.beginRenderPass({
       colorAttachments:[
         {view:colorView,clearValue:[...bg,1],loadOp:'clear',storeOp:'store'},
-        {view:flowView,clearValue:[.5,.5,1,0],loadOp:'clear',storeOp:'store'}
+        {view:flowView,clearValue:[.5,.5,1,0],loadOp:'clear',storeOp:'store'},
+        {view:reliefView,clearValue:[.5,0,0,0],loadOp:'clear',storeOp:'store'}
       ],
       depthStencilAttachment:{view:zView,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}
     })
@@ -524,7 +541,8 @@ export async function makeRenderer(canvas,onLoss) {
         const start=count*stride/4
         if(count>=capacity)throw Error('Draw buffer capacity exceeded')
         o.matrixWorld.toArray(records,start)
-        const root=settings.cardOrbit&&!sampleCamera?delayedRoot(o):null
+        // Only explicitly marked assemblies can hold an earlier view.
+        const root=delayed?delayedRoot(o):null
         const shift=root?cards.transform(root):null
         if(shift)shift.toArray(records,start+108)
         else records.fill(0,start+108,start+112)
@@ -561,6 +579,7 @@ export async function makeRenderer(canvas,onLoss) {
         records[start+55]=o.userData.layerShift??m.opacity
         records.set(o.userData.layers??noLayers,start+56)
         records.set(m.userData.wash??noWash,start+80)
+        records.set(o.userData.restCut??noWash,start+84)
         records.set(o.userData.glaze??noGlaze,start+88)
         pass.setBindGroup(1,o.isSkinnedMesh?skin(o):rigid,[count*stride])
         if(frame[344])cuts.matrix(o,clipping===2).toArray(records,start+64)
@@ -569,24 +588,32 @@ export async function makeRenderer(canvas,onLoss) {
           // the exact same three-dimensional deformation path active.
           records[start+54]=buffers.indices?(buffers.format==='uint16'?-1:-2):0
           drawTriangles(pass,buffers)
-        }else drawGeometry(pass,buffers)
+        }else drawGeometry(pass,buffers,cube?painting.width/3:0)
         count++
       }
     }
     pass.end()
     device.queue.writeBuffer(globals,0,frame)
     device.queue.writeBuffer(draws,0,records,0,count*stride/4)
-    const sheet=paper.draw(encoder,painting,depth,marks,flow,settings,camera,paperColor,output,view,clipping,lowerEdge)
+    const sheet=paper.draw(encoder,painting,depth,marks,flow,reliefView,settings,camera,paperColor,output,view,clipping,lowerEdge)
     device.queue.submit([encoder.finish()])
-    ink.draw(sheet,inkView,fillView,settings,cel,zoom)
+    ink.draw(sheet,inkView,fillView,camera,settings,cel,zoom,wipe)
   }
-  return {resize,apply,render,frameDone:()=>device.queue.onSubmittedWorkDone()}
+  return {resize,apply,render,wipe:ink.present,frameDone:()=>device.queue.onSubmittedWorkDone()}
 }
 
-function drawGeometry(pass,buffers){
+function drawViews(pass,count,indexed,tile){
+  const views=tile?6:1
+  for(let i=0;i<views;i++){
+    if(tile)pass.setViewport(i%3*tile,Math.floor(i/3)*tile,tile,tile,0,1)
+    const face=tile?i+1:0
+    if(indexed)pass.drawIndexed(count,1,0,0,face)
+    else pass.draw(count,1,0,face)
+  }
+}
+
+function drawGeometry(pass,buffers,tile=0){
   pass.setVertexBuffer(0,buffers.vertices)
-  if(buffers.indices){
-    pass.setIndexBuffer(buffers.indices,buffers.format)
-    pass.drawIndexed(buffers.count)
-  }else pass.draw(buffers.count)
+  if(buffers.indices)pass.setIndexBuffer(buffers.indices,buffers.format)
+  drawViews(pass,buffers.count,!!buffers.indices,tile)
 }

@@ -1,9 +1,9 @@
-import { frameAt, timelineFps, washExposure, washTiming } from './wash-cycle.js'
+import { defaultInkRedraw, defaultRedraw, frameAt, timelineFps, washExposure, washTiming } from './wash-cycle.js'
 
 export const defaultCharacterTiming={headFrames:2,handFrames:3,eyeFrames:2}
 export const defaultPlayback={
-  ...defaultCharacterTiming,cardOrbit:true,rotationOnly:true,cardLock:false,animationRhythm:'twos',
-  cardRhythm:'fours',cameraRedraw:true,refresh24:true,redrawOffset:4
+  ...defaultCharacterTiming,cardOrbit:true,rotationOnly:true,cardLock:false,animationRhythm:'threes',
+  holdCamera:false,holdObjects:true,cameraReink:'fours',cameraRewash:0,washRedraw:defaultRedraw,inkRedraw:defaultInkRedraw,redrawOffset:6
 }
 
 // Each entry is the duration of one drawing. Repeating a pattern advances
@@ -28,55 +28,71 @@ export function exposureAt(seconds,rhythm='threes'){
 function cameraChanged(a,b){
   return a.position.distanceToSquared(b.position)>1e-14 ||
     1-Math.abs(a.quaternion.dot(b.quaternion))>1e-14 ||
-    Math.abs(a.zoom-b.zoom)>1e-7
+    !a.projectionMatrix.equals(b.projectionMatrix)
 }
 
 // A pose can change inside a held camera angle. Keep that angle available
 // to the gaze and facial strokes as well as to the GPU's marked meshes.
+// Each layer compares against its own last camera sample. Keep a short
+// drag pending until every enabled layer has sampled the final view.
+function sampleView(state,rhythm,seconds,camera,moved,force){
+  if(!rhythm){
+    state.pending=false
+    state.index=null
+    return false
+  }
+  const index=exposureAt(seconds,rhythm).index
+  if(!force&&index===state.index){
+    state.pending||=moved
+    return false
+  }
+  const changed=state.index!=null&&(camera&&state.view?
+    cameraChanged(camera,state.view):state.pending||moved)
+  state.pending=false
+  state.index=index
+  if(camera){
+    if(!state.view)state.view=camera.clone(false)
+    else state.view.copy(camera,false)
+  }
+  return changed
+}
+
 export function createPlayback(){
-  let lastTime,lastAngle,heldView,shifted=false,viewId=0
-  let ink=0,wash
+  let lastTime,inkId=0,washId=0
+  const held={},inkView={},washView={}
+  let line=0,sheet
   return {
-    get pending(){return shifted},
+    get pending(){return !!(held.pending||inkView.pending||washView.pending)},
     sample(seconds,settings,{force=false,moved=false,viewSeconds=seconds,camera}={}){
-      const {cardOrbit,animationRhythm,cardRhythm,cameraRedraw,refresh24}=settings
+      const {cardOrbit,animationRhythm,holdCamera=false,cameraReink,cameraRewash,washRedraw,inkRedraw}=settings
       const pose=cardOrbit?exposureAt(seconds,animationRhythm):null
       const time=pose?.time??seconds
-      const angle=cardOrbit||cameraRedraw?exposureAt(viewSeconds,cardRhythm??'fours').index:null
-      let redraw=!cardOrbit||force||lastAngle==null
-      if(angle!==null&&(force||angle!==lastAngle)){
-        const changed=camera&&heldView?cameraChanged(camera,heldView):shifted||moved
-        if(changed&&cameraRedraw&&heldView)viewId++
-        redraw||=changed
-        if(camera){
-          if(!heldView)heldView=camera.clone(false)
-          else if(force||changed)heldView.copy(camera,false)
-        }
-        shifted=false
-      }else{
-        // Include the final position of a short drag, even while paused.
-        shifted=angle!==null&&(shifted||moved)
-      }
-      lastAngle=angle
+      const holdView=holdCamera||(cardOrbit&&settings.holdObjects)
+      const stepped=sampleView(held,holdView&&animationRhythm,viewSeconds,camera,moved,force)
+      const publishCamera=force||lastTime==null||(holdCamera?stepped:moved)
+      const visible=holdCamera?held.view:camera
+      const reink=sampleView(inkView,cameraReink,viewSeconds,visible,holdCamera?stepped:moved,force)
+      const rewash=sampleView(washView,cameraRewash,viewSeconds,visible,holdCamera?stepped:moved,force)
+      if(reink)inkId++
+      if(rewash)washId++
+      const redraw=!cardOrbit||force||lastTime==null||(holdView?stepped:reink||rewash)
       // A new camera drawing can fall between poses. Do not publish
       // a new simulated transform just because the view changed.
       const poseChanged=force||time!==lastTime
-      const update=redraw||poseChanged
+      const update=redraw||poseChanged||(!holdView&&moved)
       lastTime=time
-      // The set follows every move. Its ink and pigment use the very
-      // same exposure as the actors, regardless of which meshes rotate.
-      let present=update||moved
-      if(cameraRedraw||refresh24||cardOrbit){
-        const sheet=refresh24?washExposure(seconds,timelineFps):0
-        const stamp=cameraRedraw||refresh24?(cameraRedraw?viewId*251:0)+sheet:pose.index
-        present||=wash?.base!==stamp
-        ink=stamp%4096
-        wash={cel:stamp,base:stamp,motion:stamp}
-      }else{
-        ink=washExposure(seconds,settings.inkRedraw,ink)%4096
-        wash=washTiming(seconds,settings.redraw,settings.repaintMotion,wash,settings.motionFrames)
-      }
-      return {time,poseChanged,update,redraw,present,ink,wash,view:cardOrbit?heldView:camera}
+      // Sample both timers on the 24 fps timeline, even between held poses.
+      // Camera redraws add an exposure without restarting either timer.
+      const nextLine=washExposure(seconds,inkRedraw,line)
+      const nextSheet=washTiming(seconds,washRedraw,settings.repaintMotion,sheet,settings.motionFrames)
+      const present=reink||rewash||update||publishCamera||line!==nextLine||sheet?.motion!==nextSheet.motion||sheet?.base!==nextSheet.base
+      line=nextLine
+      sheet=nextSheet
+      const offset=washId*251
+      const ink=(inkId*251+line)%4096
+      const wash={cel:sheet.cel,base:offset+sheet.base,motion:offset+sheet.motion}
+      const view=holdView?held.view:camera
+      return {time,poseChanged,update,redraw,present,ink,wash,view,publishCamera}
     }
   }
 }

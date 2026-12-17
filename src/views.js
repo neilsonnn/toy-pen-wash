@@ -23,7 +23,8 @@ export function makeTurnaround(orbit){
   }
 }
 
-export function makeViews({scene,camera},id,orbit){
+export function makeViews({scene},id,orbit){
+  const camera=orbit.object
   const list=presets[id]||[]
   const background=scene.background
   const visible=scene.children.map(c=>c.visible)

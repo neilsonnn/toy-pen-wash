@@ -33,7 +33,7 @@ struct Frame {
   plane: vec4f,
   fromLight: mat4x4f,
   // Lighting (-2 world sun, -1 pigment shadows, 0 studio, 1 optics, 2/3 room),
-  // shadow load, depth bias and diffusion.
+  // shadow load, depth bias and diffusion (drop distortion in Coffee).
   lighting: vec4f,
   // follow surfaces, patch scale, vignette, broad background wash
   flow: vec4f,
@@ -52,6 +52,7 @@ struct Frame {
   leftCut: f32,
   penShift: f32,
   heldProjection: mat4x4f,
+  stock: vec4f, // mesh paper strength and pigment pickup
 }
 struct Draw {
   model: mat4x4f,
@@ -72,7 +73,8 @@ struct Draw {
   clipFromWorld: mat4x4f,
   // Shared pigment across a group of forms, RGB and strength.
   wash: vec4f,
-  padding: vec4f,
+  // Optional bind-space cut through all layers, XY center and half extents.
+  restCut: vec4f,
   // Optional pigment for a signed final glaze. Negative strength uses
   // the default undertone channel before the first coat.
   glaze: vec4f,

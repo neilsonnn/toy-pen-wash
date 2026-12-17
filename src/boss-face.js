@@ -184,17 +184,17 @@ export function face(w,m={}){
   // The eyelid is a curved ruled surface, with a distinct medial and
   // lateral canthus. Its upper edge sits behind an overhanging brow.
   const eyeSize=m.eyes??1
-  // Flat inner corner, lifted lid with a broken crest, and a much
-  // tighter outer corner. The far eye squints more than the near eye.
+  // Let the lids hang nearly level under the heavy brow. The far eye
+  // closes a little more at the bridge than the near one.
   const lids=[
-    profile([[0,20.7,28.7],[.107,18,28.26],[.285,14.11,26.57],[.47,12.6,25.81],
-      [.592,12.91,25.2],[.76,16.23,24.84],[.914,21.8,24.74],[1,24.16,24.16]]),
-    profile([[0,26.1,34.65],[.094,25.37,34.6],[.247,24.8,34.41],[.47,24.19,33.94],
-      [.65,23.97,33.47],[.791,24.91,32.8],[.93,27.02,31.78],[1,29.2,29.2]])
+    profile([[0,20.2,26.8],[.107,17.9,26.6],[.285,14.6,25.7],[.47,13.5,25.2],
+      [.592,13.8,25],[.76,16.7,24.9],[.914,21.8,24.8],[1,24.2,24.2]]),
+    profile([[0,25.4,32.7],[.094,24.9,33.1],[.247,24.5,33.4],[.47,24,33.5],
+      [.65,24.1,33.3],[.791,25.2,32.9],[.93,27.5,31.9],[1,29.4,29.4]])
   ]
   drawEyes({head:w.joints.Head,skin:complexion,field,white:faceWhite,pen:black,eyes:ink('#3d2b2b'),
-    span:s=>s>0?[42.73,93.79]:[37.65,101.8],forward:s=>s>0?58.94:62.18,travel:9.52,
-    pupil:s=>s>0?[5.53,5.14]:[7.07,4.92],depth:(x,y)=>depth(x,y)+1.83,
+    span:s=>s>0?[42.73,93.79]:[37.65,101.8],forward:s=>s>0?57.6:64.2,travel:9.52,
+    pupil:s=>s>0?[5.7,5.45]:[7.07,5.05],liner:1.53,depth:(x,y)=>depth(x,y)+1.83,
     limits:(side,u)=>{
       const [lo,hi]=lids[side>0?1:0](u)
       return [hi-(hi-lo)*eyeSize,hi]
@@ -206,9 +206,9 @@ export function face(w,m={}){
     // Carve one substantial arch, then split its ends into individual hairs.
     bind('Brow'+s)
     const thick=m.brow??1
-    const arch=s===1?7.25:1.7
-    const brow=profile([[0,10,59,0],[.11,16,56,5.5],[.23,32,54,11.16],[.46,58,62.4+arch,13.79],
-      [.68,87,73+arch,14.59],[.858,106,72,10.88],[1,117,50,.04]])
+    const arch=s===1?6:1.7
+    const brow=profile([[0,10,55,0],[.11,16,52,5.5],[.23,32,51,11.5],[.46,58,59+arch,13.6],
+      [.68,87,72+arch,14.59],[.858,106,72,10.88],[1,117,50,.04]])
     const tuft=(t,v,d=0)=>{
       const [x,y,r]=brow(t)
       const h=y+(r*thick+.73*sin(t*46+v))*(sin(v))
@@ -220,8 +220,8 @@ export function face(w,m={}){
     }
     for(let i=0;i<7;i++){
       const a=i*.034
-      l([[9+i*2.6,65-i*.93],[13+i*2.8,55-1.22*i],[24+i*2.4,48-i*.48],
-        [36+i*3.76,49+i*.92]],[.03,1.14,1.72,.98,.06],i%2?hair:black,13+a)
+      l([[9+i*2.6,62-i*.93],[12+i*2.8,51-1.22*i],[23+i*2.4,44-i*.48],
+        [36+i*3.76,45+1.1*i]],[.03,1.14,1.72,.98,.06],i%2?hair:black,13+a)
     }
     for(let k=0;k<5;k++){
       l([[103+k,65-1.3*k],[111+k,57-1.84*k],[115+k,47-1.6*k],[112+k,40-.61*k]],
@@ -229,8 +229,8 @@ export function face(w,m={}){
     }
     for(let k=0;k<5;k++)line(Array.from({length:10},(_,i)=>tuft(.59+.041*i,1.12-.38*k-.018*i,2)),.94,k%2?ink('#4c3a33'):black)
     bind('Head')
-    l(s>0?[[39,36],[47,47],[62,52.4],[82,51],[91.5,46.9],[98,32]]:
-      [[34,34],[48,41],[67,39],[88,35],[99,29],[105,22]],1.14,pen,3.15)
+    l(s>0?[[39,35],[47,43],[62,48],[82,49],[91.5,46],[98,32]]:
+      [[34,32],[48,38],[67,38],[88,35],[99,29],[105,22]],1.12,pen,3.15)
     // Fine rays start just beyond the canthus, with unequal pressure
     // and a strip of skin between the upper and lower branches.
     l([[100,33],[108,34],[119.8,38.7],[125,40.9],[128.1,39.7]],[.08,1.03,.79,.87,.59,.03])
@@ -247,8 +247,8 @@ export function face(w,m={}){
       l([[38,18],[53,5],[79,-14],[104,-27]],1.06)
       l([[78,3],[89,-1],[99,5],[109,5]],.938)
     }
-    l([[13,41],[17,37],[16,32],[13,27]],1.01)
-    l([[5,39],[9,29],[8,22]],.78)
+    l([[15,40],[17,36],[16,31],[13,26]],[.14,1.1,.94,.06])
+    l([[6,39],[9,29],[8,22]],[.07,.86,.12])
     // Use separate pressure envelopes for the three-quarter turn and
     // the profile. Both drawings lie on the same continuous cheek surface.
     const main=viewDrawing(w.joints.Head,pen,'Jowl '+s,{side:s,from:-40,to:62,fade:11,defaultOn:true})
@@ -340,8 +340,8 @@ export function face(w,m={}){
   bind('Head',mouthWeight)
   draw([[-11,-118],[-9,-121],[1,-122],[9,-121],[11,-118]],.97)
   draw([[-85,-161],[-83,-154],[-74,-147],[-57,-137],[-28,-128],[-17,-128],crease,
-    [3,-128],[15,-125],[28,-127],[57,-137],[74,-147],[83,-154],[85,-161]],
-    [.06,.84,.91,.79,1.1,1.62,1.45,1.12,.96,.81,1.02,.17])
+    [3,-128],[15,-125],[28,-127],[57,-137],[74,-148],[83,-155],[85,-161]],
+    [.06,.84,.91,.79,1.1,1.62,1.45,1.12,.96,.9,1.12,1.49,.17])
   draw([[-39,-164],[-13,-156],[11,-160],[24,-161]],1.33)
   draw([[-32,-220],[-16,-225],[6,-226]],1.01)
 }

@@ -1,5 +1,6 @@
 import lens from './lens.wgsl?raw'
-import {lensParameters} from './lens.js'
+import cut from './cut.wgsl?raw'
+import {lensParameters,writeStrokeSpace} from './lens.js'
 import penColor from './pen.wgsl?raw'
 
 // The source is a packed, shader-readable GPUTexture. Its upper half is the
@@ -24,6 +25,9 @@ struct Pen {
   drawing: f32,
   redrawOffset: f32,
   horizon: f32,
+  scrawlScale: f32,
+  wipe: f32,
+  strokes: StrokeSpace,
 };
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> pen: Pen;
@@ -149,24 +153,25 @@ fn contourBend(p:vec2f,n:vec2f,axis:vec2f,weight:f32) -> f32 {
   if(pen.redrawOffset<=0. || weight<.01){return 0.;}
   let continuity=smoothstep(.57,.96,2.*length(axis)/weight);
   let seed=fract(pen.exposure*vec2f(.618034,.414214))*317.;
-  let start=p/pen.scale;
+  let start=p;
   let across=noise(start*vec2f(.017,.007)+seed)-.5;
   let down=noise(start*vec2f(.007,.017)+seed.yx+53.)-.5;
   let arc=mix(across,down,n.x*n.x);
   return arc*continuity*min(3.1,.52*pen.redrawOffset*pen.scale);
 }
 
-@fragment
-fn trace(@builtin(position) here:vec4f) -> @location(0) vec4f {
-  let coord=here.xy;
-  let at=vec2i(coord);
-  let sheet=textureLoad(source,at,0);
+fn inkAt(coord:vec2f,sheet:vec4f,washWeight:f32) -> vec4f {
   let wash=vec4f(sheet.rgb,1.);
   if(sheet.a==0.){return wash;}
   let scale=pen.scale;
   let radius=pen.thickness*scale*pen.zoom;
   // Resolve authored marks and silhouettes at the same stable pen position.
-  let nib=redraw(coord/scale,pen.exposure,pen.roughness,pen.variation,pen.breaks,pen.scrawl);
+  var anchor=coord/scale;
+  if(pen.strokes.span.x>0.){
+    let uv=sensorUV(coord/pen.dimensions,pen.dimensions,pen.extentSq,pen.lens,pen.horizon);
+    anchor=816.*strokeUV(uv,pen.lens,pen.strokes,-1.);
+  }
+  let nib=redraw(anchor,pen.exposure,pen.roughness,pen.variation,pen.breaks,pen.scrawl,pen.scrawlScale);
   let path=coord+scale*nib.offset;
   let center=readField(path);
   let reach=clamp(1.39*max(.91*scale,radius),1.17,2.42);
@@ -193,7 +198,7 @@ fn trace(@builtin(position) here:vec4f) -> @location(0) vec4f {
   if(dot(axis,axis)<.0005){axis=vec2f(r.r-l.r,b.r-t.r);}
   if(dot(axis,axis)<.0005){axis=vec2f(1.,0.);}
   let n=normalize(axis);
-  let bend=contourBend(path,n,normalSum,sum.r);
+  let bend=contourBend(anchor+nib.offset,n,normalSum,sum.r);
   let coverage=footprint(path,n,radius,bend);
   var strength=unite(coverage);
   if(nib.echo>.001){
@@ -230,7 +235,44 @@ fn trace(@builtin(position) here:vec4f) -> @location(0) vec4f {
   let x=coord.x/pen.dimensions.x;
   let drawing=select(1.-x,x,pen.drawing>0.)<abs(pen.drawing);
   let onPaper=mix(pen.color,sheet.rgb,smoothstep(.6,.82,value)*detail);
-  return vec4f(mix(sheet.rgb,select(color,onPaper,drawing),absorb),1.);
+  // As paint retreats, switch to the same untinted pen as Line art only.
+  let stroke=mix(onPaper,color,select(washWeight,0.,drawing));
+  return vec4f(mix(sheet.rgb,stroke,absorb),1.);
+}
+
+${cut}
+@group(0) @binding(6) var stockMap: texture_2d<f32>;
+@group(0) @binding(7) var tileSampler: sampler;
+
+// 0..1 lifts the wash, leaving the drawing on unpainted stock. 1..2
+// withdraws the drawing. Play the same two cuts in reverse to open.
+@fragment
+fn trace(@builtin(position) here:vec4f) -> @location(0) vec4f {
+  let p=here.xy;
+  var sheet=textureLoad(source,vec2i(p),0);
+  var washWeight=1.;
+  if(pen.wipe>0.){
+    let liftingInk=pen.wipe>1.;
+    let progress=select(pen.wipe,pen.wipe-1.,liftingInk);
+    let margin=frameMargin(p,pen.dimensions,.5*progress*pen.dimensions);
+    let span=min(pen.dimensions.x,pen.dimensions.y);
+    let band=span*.004+1.;
+    if(liftingInk || margin<=band){
+      let stock=textureSampleLevel(stockMap,tileSampler,p/pen.dimensions.y*1.38,0.);
+      let paper=vec3f(.98,.967,.945)+.82*paperFiber(stock,.97);
+      if(liftingInk && (progress>=1. || margin< -band)){return vec4f(paper,1.);}
+      var keep=select(0.,1.,margin>0.);
+      if(progress<1. && abs(margin)<=band){
+        let tooth=noise(p*32./span)-.5+.48*(stock.r-.5);
+        let edge=margin+span*.005*tooth*sin(3.14159265*progress);
+        keep=smoothstep(-.65,.65,edge);
+      }
+      washWeight=select(keep,0.,liftingInk);
+      let inkWeight=select(1.,keep,liftingInk);
+      sheet=vec4f(mix(paper,sheet.rgb,washWeight),sheet.a*inkWeight);
+    }
+  }
+  return inkAt(p,sheet,washWeight);
 }
 `
 
@@ -260,14 +302,15 @@ function pass(encoder, attachment, pipeline, group) {
   commands.end()
 }
 
-export async function createGpuInk(canvas, onLoss, device) {
+export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
   const gpu = globalThis.navigator?.gpu
   if (!gpu) throw new Error('WebGPU is unavailable in this browser or context.')
   if (!device) throw new Error('The ink pass needs a WebGPU device.')
   const context = canvas.getContext('webgpu')
   if (!context) throw new Error('Could not create the WebGPU drawing surface.')
   const format = gpu.getPreferredCanvasFormat()
-  const params = new Float32Array(24)
+  // Round the Pen uniform to a whole number of vec4s.
+  const params = new Float32Array(48)
   let image, markView, fillView, field, uniforms, fieldView, contourGroup, strokeGroup
   let width = 0, height = 0, disposed = false
 
@@ -334,14 +377,28 @@ export async function createGpuInk(canvas, onLoss, device) {
       })
       strokeGroup = device.createBindGroup({
         layout: strokes.getBindGroupLayout(0),
-        entries: [...entries, { binding: 2, resource: fieldView }, { binding: 5, resource: fills }],
+        entries: [...entries, { binding: 2, resource: fieldView }, { binding: 5, resource: fills },
+          { binding: 6, resource: stock }, { binding: 7, resource: repeat }],
       })
     }
 
-    function draw(source, marks, fills, settings, cel, zoom) {
+    // Between held drawings only the final cut changes. Reuse the existing
+    // wash, contours and pen exposure at the display's refresh rate.
+    function present(wipe,redraw=false){
+      if(disposed||!strokeGroup)return
+      params[24]=wipe
+      device.queue.writeBuffer(uniforms, 0, params)
+      const encoder = device.createCommandEncoder({ label: 'Ink drawing' })
+      if(redraw)pass(encoder, fieldView, contours, contourGroup)
+      pass(encoder, context.getCurrentTexture().createView(), strokes, strokeGroup)
+      device.queue.submit([encoder.finish()])
+    }
+
+    function draw(source, marks, fills, camera, settings, cel, zoom, wipe=0) {
       if (disposed || !source.width || !source.height) return
       try {
         bind(source, marks, fills)
+        writeStrokeSpace(params,28,camera,settings)
         const {theta,barrel,scale,overscan}=lensParameters(settings)
         const color = Number.parseInt((settings.pen ?? '#292530').slice(1), 16)
         params.set([
@@ -350,19 +407,15 @@ export async function createGpuInk(canvas, onLoss, device) {
           (color >>> 16) / 255, ((color >>> 8) & 255) / 255, (color & 255) / 255, settings.inkTint,
           height/816*settings.penScale, Math.min(1,zoom**.66),settings.inkVariation,settings.lensExtentSq??1,
           theta,barrel,scale,overscan,settings.lineOnly?1:settings.drawing??0,
-          settings.redrawOffset,settings.horizon,
+          settings.redrawOffset,settings.horizon,settings.scrawlScale,
         ])
-        device.queue.writeBuffer(uniforms, 0, params)
-        const encoder = device.createCommandEncoder({ label: 'Ink drawing' })
-        pass(encoder, fieldView, contours, contourGroup)
-        pass(encoder, context.getCurrentTexture().createView(), strokes, strokeGroup)
-        device.queue.submit([encoder.finish()])
+        present(wipe,true)
       } catch (error) {
         fail(error)
       }
     }
 
-    return { draw, dispose }
+    return { draw, present, dispose }
   } catch (error) {
     dispose()
     throw error

@@ -1,6 +1,6 @@
 export const timelineFps = 24
-export const defaultRedraw = 24
-export const defaultInkRedraw = 2
+export const defaultRedraw = 0
+export const defaultInkRedraw = 4
 
 // Snap once at the 24 fps boundary, including after a seek or loop.
 export const frameAt = seconds => Math.floor(seconds * timelineFps + 1e-8)
@@ -14,10 +14,10 @@ export function washExposure(seconds, hold = defaultRedraw, previous = 0) {
 // A fresh sheet gets the same seed regardless of the motion cadence.
 // Reserve enough seeds for twos and count local drawings within the
 // sheet, so threes can rejoin at the next full repaint.
-export function washTiming(seconds, hold = defaultRedraw, repaintMotion = true, previous, motionFrames = 2) {
+export function washTiming(seconds, hold = defaultRedraw, repaintMotion = false, previous, motionFrames = 2) {
   if (!hold && previous) return previous
   const cel = washExposure(seconds, hold)
-  const base = cel * hold / 2
+  const base = repaintMotion ? cel * Math.ceil(hold / motionFrames) : cel
   const localFrame = frameAt(seconds) - cel * hold
   const motion = hold && repaintMotion ? base + Math.floor(localFrame / motionFrames) : base
   return { cel, base, motion }

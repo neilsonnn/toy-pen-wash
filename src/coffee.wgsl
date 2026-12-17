@@ -88,7 +88,6 @@ fn follow(origin:vec3f,direction:vec3f,initial:Hit)->Path {
 // A parallel beam, indexed by the point it would reach on bare paper.
 // The upper bit marks a blocked direct ray. The low bits accumulate
 // focused light arriving from other points of the beam.
-const grid=vec2u(1536,1024);
 const blocked=0x80000000u;
 // At low elevations cover the longer shadows without growing the buffer.
 // Keep the tabletop's center and texel scale identical in both directions.
@@ -96,8 +95,30 @@ fn texelSize()->f32 {
   let drift=abs(camera.sun.xz)/camera.sun.y;
   let extent=max(vec2f(530.,470.)+drift*40.,vec2f(325.,310.)+drift*220.);
   let bounds=max(extent,vec2f(155.,65.)+drift*345.);
-  return max(1.,max(bounds.x/720.,bounds.y/480.));
+  return (1536./f32(grid.x))*max(1.,max(bounds.x/720.,bounds.y/480.));
 }
+
+// A single straight sun ray gives a light shadow under clear glass and
+// retains the solid shadow of coffee, even inside the closed press.
+@compute @workgroup_size(8,8)
+fn directShadows(@builtin(global_invocation_id) id:vec3u){
+  let q=(vec2f(id.xy)+.5-.5*vec2f(grid))*texelSize();
+  let t=800./camera.sun.y;
+  let p=vec3f(q.x,0.,q.y)+t*camera.sun;
+  let empty=Hit(t,vec3f(0.),0u);
+  var layers=ClearLayers(empty,empty);
+  let h=traceRange(p,-camera.sun,t,0u,arrayLength(&hierarchy),&layers);
+  let front=nearestLayer(layers);
+  var shade=0.;
+  if(h.material!=0u){
+    shade=1.;
+  }else if(front.material!=0u){
+    let grazing=1.-abs(dot(front.normal,camera.sun));
+    shade=.26+.24*grazing+select(0.,.16,layers.liquid.t<t);
+  }
+  textureStore(developed,id.xy,vec4f(shade,0.,0.,1.));
+}
+
 @compute @workgroup_size(8,8)
 fn emitPhotons(@builtin(global_invocation_id) id:vec3u){
   let q=(vec2f(id.xy)+.5-.5*vec2f(grid))*texelSize();
@@ -179,8 +200,8 @@ fn table(xz:vec2f)->vec3f {
   let uv=.5+(xz+rough*9.)/(vec2f(grid)*texelSize());
   let light=textureSampleLevel(illumination,linearFilter,uv,0.).rg;
   let border=1.-smoothstep(.47,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
-  let shadow=smoothstep(.22,.74,light.x)*border;
-  let edge=1.-smoothstep(.02,.32,abs(light.x-.5));
+  let shadow=select(smoothstep(.22,.74,light.x),light.x,simpleGlass)*border;
+  let edge=select(1.-smoothstep(.02,.32,abs(light.x-.5)),0.,simpleGlass);
   let focus=4.*light.y*camera.caustics*border;
   let bright=smoothstep(.89,1.27,focus);
   let amber=smoothstep(.64,.92,focus)*(1.-bright);
@@ -306,10 +327,10 @@ fn opaque(path:Path,primary:bool)->vec3f {
       // A reflected saucer needs its own cast shadows. The reflection
       // lobe already filters the secondary hits, so one beam per hit
       // gives the same soft edge without nesting two sample loops.
-      let beams=select(1,glazeSamples,primary);
+      let beams=select(1,glazeSamples,primary && !simpleGlass);
       var blocked=0.;
       for(var i=0;i<beams;i++){
-        let beam=diskRay(sun,basis,i,.083,phase);
+        let beam=select(diskRay(sun,basis,i,.083,phase),sun,simpleGlass);
         let occluder=trace(p+n*.18,beam,1200.);
         if(occluder.material!=0u){
           blocked+=select(1.,.23,occluder.material<=water);
@@ -394,11 +415,18 @@ fn paintRay(p:vec3f,d:vec3f,h:Hit)->vec4f {
   if(h.material==ceramic){
     col=porcelainReflection(col,pos,n,r,angle);
   }else if(transparent || metal){
-    let hit=trace(pos,r,tableDistance(pos,r));
-    let reflected=follow(pos,r,hit);
-    let sceneColor=opaque(reflected,false);
-    let object=reflected.material!=0u;
-    let amber=reflected.material==coffee || (reflected.material>=copper && reflected.material<=espresso);
+    // Reflection at zero skips the secondary path. The transmitted ray
+    // above still reveals the liquid, and white glints use only the normal.
+    var sceneColor=paper;
+    var object=false;
+    var amber=false;
+    if(camera.reflection>0.){
+      let hit=trace(pos,r,tableDistance(pos,r));
+      let reflected=follow(pos,r,hit);
+      sceneColor=opaque(reflected,false);
+      object=reflected.material!=0u;
+      amber=reflected.material==coffee || (reflected.material>=copper && reflected.material<=espresso);
+    }
     let eta=select(1.5,indexOfRefraction(h.material),transparent);
     let f0=(eta-1.)/(eta+1.);
     let fresnel=f0*f0+(1.-f0*f0)*pow(1.-angle,5.);
@@ -415,7 +443,7 @@ fn paintRay(p:vec3f,d:vec3f,h:Hit)->vec4f {
       let liquidTop=dark && (camera.potInverse*vec4f(path.normal,0.)).y>.7;
       // Look back into the carafe from the tilted coffee meniscus. The
       // brass neck and lid reflect as warm shapes in the black wash.
-      if(liquidTop){
+      if(liquidTop && camera.reflection>0.){
         let bounce=reflect(path.dir,path.normal);
         let next=trace(path.point,bounce,tableDistance(path.point,bounce));
         let beam=trace(path.point+path.normal*.1,camera.sun,150.);
@@ -471,6 +499,48 @@ fn paintRay(p:vec3f,d:vec3f,h:Hit)->vec4f {
   return vec4f(mix(col,vec3f(1.),glint),select(f32(medium)/255.,1.,glint>.5));
 }
 
+// Direct light only. Paint the visible solid first and lay clear pigment
+// over it, with the waterline and glass lip taken from the moving meshes.
+fn paintLayers(p:vec3f,d:vec3f,h:Hit,layers:ClearLayers,view:vec3f)->vec4f {
+  let path=Path(p+d*h.t,h.normal,d,h.material,0.,0.,0.,false);
+  var col=opaque(path,true);
+  let front=nearestLayer(layers);
+  if(front.material==0u || (h.material!=0u && front.t>=h.t)){
+    return vec4f(col,f32(h.material)/255.);
+  }
+  let wet=layers.liquid.material!=0u && (h.material==0u || layers.liquid.t<h.t);
+  let dark=h.material==coffee;
+  let normal=front.normal;
+  let face=abs(dot(normal,view));
+  let lip=1.-smoothstep(.04,.22,face);
+  let shade=1.-smoothstep(-.55,.16,dot(normal,camera.sun));
+  let halfVector=normalize(camera.sun-view);
+  var glint=smoothstep(.994,.998,abs(dot(halfVector,normal)));
+  // Stretch the direct sun highlight along the near-vertical glass walls.
+  let alignment=dot(normalize(normal.xz+vec2f(.00001)),normalize(halfVector.xz+vec2f(.00001)));
+  let streak=smoothstep(.997,.999,alignment)*(1.-smoothstep(.19,.46,abs(normal.y)));
+  if(dark){
+    let pot=(camera.potInverse*vec4f(path.point,1.)).xyz;
+    let heel=(1.-smoothstep(13.,17.,pot.y))*smoothstep(-.22,.07,dot(normal.xz,camera.sun.xz));
+    let amber=max(heel,1.-smoothstep(.29,.36,face));
+    col=mix(col,honey,amber*.90);
+    let level=rimValue(pot.xz-vec2f(-383.,66.),0u,potSamples);
+    let contact=1.-smoothstep(.6,2.,abs(pot.y-level));
+    glint=max(glint,contact*smoothstep(.09,.37,dot(normal,camera.sun)));
+  }else{
+    let tint=.026+.14*shade+.51*lip;
+    col=mix(col,blue,tint);
+    if(wet){
+      let surface=smoothstep(.35,.92,layers.liquid.normal.y);
+      col=mix(col,blue,.13+.27*surface);
+    }
+    glint=max(glint,streak);
+  }
+  glint=saturate(glint*camera.gloss);
+  let medium=front.material+select(0u,8u,wet)+select(0u,16u,dark);
+  return vec4f(mix(col,vec3f(1.),glint),select(f32(medium)/255.,1.,glint>.5));
+}
+
 @compute @workgroup_size(8,8)
 fn expose(@builtin(global_invocation_id) id:vec3u){
   let size=textureDimensions(image);
@@ -481,6 +551,8 @@ fn expose(@builtin(global_invocation_id) id:vec3u){
   var p=origin;
   var d=camera.forward;
   var h=Hit(limit,vec3f(0.),0u);
+  let empty=Hit(24000.,vec3f(0.),0u);
+  var layers=ClearLayers(empty,empty);
   if(camera.holding>0.){
     // Keep held silhouettes in front of the live table (see mesh.wgsl).
     // Resolve depth between the assemblies in camera space. From
@@ -490,7 +562,7 @@ fn expose(@builtin(global_invocation_id) id:vec3u){
     var start=0u;
     for(var i=0u;i<cardCount;i++){
       let card=camera.cards[i];
-      let candidate=traceRange(card.xyz+offset,camera.heldForward,h.t,start,u32(card.w));
+      let candidate=traceRange(card.xyz+offset,camera.heldForward,h.t,start,u32(card.w),&layers);
       if(candidate.material!=0u){
         p=card.xyz+offset;
         d=camera.heldForward;
@@ -500,7 +572,12 @@ fn expose(@builtin(global_invocation_id) id:vec3u){
     }
     if(h.material==0u){h.t=limit;}
   }else{
-    h=trace(p,d,limit);
+    h=traceRange(p,d,limit,0u,arrayLength(&hierarchy),&layers);
   }
-  textureStore(image,id.xy,paintRay(p,d,h));
+  if(simpleGlass){
+    let view=select(camera.forward,camera.heldForward,camera.holding>0.);
+    textureStore(image,id.xy,paintLayers(p,d,h,layers,view));
+  }else{
+    textureStore(image,id.xy,paintRay(p,d,h));
+  }
 }

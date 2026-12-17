@@ -8,9 +8,9 @@ import {paintLayers,glazeColor} from './paint.js'
 export const paper='#eeedf1',scale=.0018,shadowZoom=.92
 export const lighting=[-28,52,'#7e7393','#fff1d0',.57,.42,.04]
 export const style={
-  fisheye:65,distortion:.21,cast:.32,
+  fisheye:136,cast:.32,
   nib:.72,density:1.07,inkTint:.56,breaks:.133,pen:'#241b29',
-  rough:.87,warp:.46,scrawl:1.36,grain:.83,paperPickup:.31,wet:.68,
+  rough:.87,warp:.46,scrawl:1.61,grain:.83,paperPickup:.31,wet:.68,
   bleed:.57,underwash:.58,registration:.42,pooling:.61,backwash:.54,brushSize:1.32
 }
 const {sin,cos,PI}=Math

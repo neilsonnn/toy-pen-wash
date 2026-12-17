@@ -21,6 +21,8 @@ const partsByPivot=Object.values(Object.groupBy(models,m=>m.name==='Saucer'?'sau
 const fills={Espresso:'coffee',Water:'water',Brew:'pot'}
 
 export function createCoffee(){
+  // Choose once per scene, independent of viewport size and orientation.
+  const simpleGlass=globalThis.matchMedia?.('(pointer: coarse)')?.matches??false
   const scene=new T.Scene()
   const camera=new T.OrthographicCamera(-728,728,408,-408,1,18000)
   const target=new T.Vector3()
@@ -65,13 +67,13 @@ export function createCoffee(){
     reset(){this.physics?.reset();spills.reset()}
   }
   const ready=createCupPhysics(vessels,spills.step).then(physics=>{interaction.physics=physics})
-  return {scene,camera,target,maxPolarAngle:1.44,interaction,ready,
-    optics:device=>createOptics(device,roots,vessels,spills)}
+  return {scene,camera,target,maxPolarAngle:1.44,interaction,ready,simpleGlass,
+    optics:device=>createOptics(device,roots,vessels,spills,simpleGlass)}
 }
 
 // The secondary paths are independent of the ink clock. Reproject only
 // when the view changes, and retain the light field through camera moves.
-function createOptics(device,roots,vessels,spills){
+function createOptics(device,roots,vessels,spills,simpleGlass){
   // Retain mesh-local geometry for rasterization and a separate world
   // copy for ray queries. Only moving assemblies need their bounds refit.
   const assemblies=roots.map(root=>root.children.map(({geometry:g,userData})=>{
@@ -98,7 +100,10 @@ function createOptics(device,roots,vessels,spills){
   const params=new Float32Array(matrices+32+potSamples+cupSamples)
   const uniform=device.createBuffer({size:params.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const shared=[storage(nodes),storage(triangles),{buffer:uniform}]
+  const w=simpleGlass?768:1536,h=simpleGlass?512:1024
   const counts=`
+    const simpleGlass=${simpleGlass};
+    const grid=vec2u(${w},${h});
     const cardCount=${roots.length}u;
     const potSamples=${potSamples}u;
     const cupSamples=${cupSamples}u;
@@ -109,12 +114,27 @@ function createOptics(device,roots,vessels,spills){
     entries:resources.flatMap((resource,binding)=>resource?[{resource,binding}]:[])})
   const texture=(width,height)=>device.createTexture({size:[width,height],format:'rgba8unorm',
     usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING})
-  const photons=pipeline('emitPhotons'),develop=pipeline('developLight'),expose=pipeline('expose')
-  const w=1536,h=1024
-  const flux=device.createBuffer({size:w*h*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST})
+  const expose=pipeline('expose')
   const light=texture(w,h).createView()
-  const source=bind(photons,[...shared,{buffer:flux}])
-  const resolve=bind(develop,[null,null,null,{buffer:flux},light])
+  // Direct shadows write the light map in one pass. Only full optics
+  // needs storage for photons landing elsewhere on the cloth.
+  function createLightPass(){
+    if(simpleGlass){
+      const shadows=pipeline('directShadows')
+      const group=bind(shadows,[...shared,null,light])
+      return encoder=>run(encoder,shadows,group,w,h)
+    }
+    const photons=pipeline('emitPhotons'),develop=pipeline('developLight')
+    const flux=device.createBuffer({size:w*h*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST})
+    const source=bind(photons,[...shared,{buffer:flux}])
+    const resolve=bind(develop,[null,null,null,{buffer:flux},light])
+    return encoder=>{
+      encoder.clearBuffer(flux)
+      run(encoder,photons,source,w,h)
+      run(encoder,develop,resolve,w,h)
+    }
+  }
+  const illuminate=createLightPass()
   const sample=device.createSampler({magFilter:'linear',minFilter:'linear'})
   let image,view,groups
   function run(encoder,pipeline,group,width,height){
@@ -198,12 +218,10 @@ function createOptics(device,roots,vessels,spills){
     if(!changed&&!geometryChanged&&!stained&&params.every((v,i)=>v===previous[i]))return view
     device.queue.writeBuffer(uniform,0,params)
     if(geometryChanged||params.subarray(0,4).some((v,i)=>v!==previous[i])){
-      encoder.clearBuffer(flux)
-      run(encoder,photons,source,w,h)
-      run(encoder,develop,resolve,w,h)
+      illuminate(encoder)
     }
     run(encoder,expose,groups[cloth.index],width,height)
     return view
   }
-  return {render,ink}
+  return {render,ink,dropOffset:simpleGlass?0:8}
 }

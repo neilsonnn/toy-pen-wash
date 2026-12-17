@@ -13,7 +13,7 @@ export function makeBoxNotes(art,{camera,lab},settings,change){
     ['On-mesh wash',()=>ball.position.clone().add(new Vector3(-.23,.06,.46)),{strategy:2,brush:'flat',brushSize:1.75}],
     ['Pigment pooling',()=>new Vector3(2,2.96,1),{brush:'flat',pooling:2,brushSize:1.5}],
     ['Unpainted areas',on(tall,.42,.38,.62),{unpaint:1}],
-    ['Delayed transforms',on(low,.35,-.32,.63),{cardOrbit:true,cardRhythm:'fours',cameraRedraw:true}]
+    ['Delayed transforms',on(low,.35,-.32,.63),{cardOrbit:true,holdObjects:true,holdCamera:false,animationRhythm:'fours'}]
   ]
   const layer=document.createElement('div')
   layer.id='boxNotes'

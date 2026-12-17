@@ -35,13 +35,19 @@ export function scrub(frame,key,percent){
 
 export const reelScenes=studies.map(study=>study.id)
 export const shotSeconds=8
+const openingHold=.25
+// The final shot returns to Cornell six frames before the loop boundary.
+export function reelCutTime(time){
+  const nearest=Math.max(1,Math.round(time/shotSeconds))
+  return nearest*shotSeconds-(nearest%reelScenes.length===0?openingHold:0)
+}
 export function reelFrame(time){
   const shot=Math.floor(time/shotSeconds)%reelScenes.length
   const local=time%shotSeconds
   const id=reelScenes[shot]
   // Leave six frames of the opening pose across the splice. Cornell's
   // drawing is live geometry, so switch the scene itself at this cut.
-  if(shot===reelScenes.length-1&&local>=shotSeconds-.25){
+  if(shot===reelScenes.length-1&&local>=shotSeconds-openingHold){
     return {id:reelScenes[0],local:0,frame:cornellFrame()}
   }
   const frame=shot===0?cornellFrame():

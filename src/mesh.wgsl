@@ -39,7 +39,23 @@ fn strokeBend(axis:vec4f,tangent:vec4f,t:f32,seed:f32) -> vec2f {
   return normal/aspect*(2./816.)*(.45*frame.penShift*freedom*arc)*c.w;
 }
 
-fn deform(v: MeshVertex) -> Vertex {
+// Faces use the same orientation as cubeUV. An overlap around every
+// tile keeps bilinear filtering and wet strokes inside the projected face.
+fn cubeClip(eye:vec3f,face:u32)->vec4f {
+  var p=vec3f(eye.xy,-eye.z);
+  switch face {
+    case 2u:{p=vec3f(eye.z,eye.y,eye.x);}
+    case 3u:{p=vec3f(-eye.z,eye.y,-eye.x);}
+    case 4u:{p=vec3f(eye.x,eye.z,eye.y);}
+    case 5u:{p=vec3f(eye.x,-eye.z,-eye.y);}
+    case 6u:{p=vec3f(-eye.x,eye.y,eye.z);}
+    default:{}
+  }
+  let z=frame.projection[3].z-frame.projection[2].z*p.z;
+  return vec4f(.95*p.xy,.5*(z+p.z),p.z);
+}
+
+fn deform(v: MeshVertex,face:u32) -> Vertex {
   var skin:mat4x4f;
   if(draw.params.x>.5){
     skin=bones[v.joints.x]*v.weights.x + bones[v.joints.y]*v.weights.y
@@ -100,6 +116,7 @@ fn deform(v: MeshVertex) -> Vertex {
   var result: Vertex;
   // Three's default camera projects clip depth to [-w, w]. WebGPU uses [0, w].
   result.pos=vec4f(clip.xy/frame.optics.x,(clip.z+clip.w)*.5,clip.w);
+  if(face!=0u){result.pos=cubeClip(eye.xyz,face);}
   // A change in pitch can dip a held vessel below the live tabletop.
   // Keep the table behind the cards until the next sampled drawing.
   if(frame.mode.z>0. && draw.dark.w==4.){result.pos.z=result.pos.w;}
@@ -121,7 +138,7 @@ fn deform(v: MeshVertex) -> Vertex {
   return result;
 }
 
-@vertex fn mesh(v:MeshVertex) -> Vertex {return deform(v);}
+@vertex fn mesh(v:MeshVertex,@builtin(instance_index) face:u32) -> Vertex {return deform(v,face);}
 
 // clipFromWorld maps a world point into the fixed scene frame or a
 // frame attached to this actor. Use the fixed paper texture here. A new
@@ -132,6 +149,10 @@ fn cutDistance(v:Vertex) -> f32 {
     side=leftDistance(v.world,frame.leftCut,washMap,washSampler);
   }
   if(frame.clip.x==0.){return side;}
+  if(draw.restCut.w>0. && frame.mask.x>.5){
+    let offset=abs(v.rest.xy-draw.restCut.xy)/draw.restCut.zw-1.;
+    side=min(side,max(offset.x,offset.y));
+  }
   let p=(draw.clipFromWorld*vec4f(v.world,1.)).xyz;
   // Sweep the same bristle path through the depth of the figure so the
   // reverse side of a sleeve cannot peek through the white cut.
@@ -180,7 +201,7 @@ struct Mark {
 // Render the same bent vertices, weighted bones and view-independent
 // silhouettes into the key light's depth buffer.
 @vertex fn lightMesh(v:MeshVertex) -> Vertex {
-  var result=deform(v);
+  var result=deform(v,0u);
   let p=frame.fromLight*vec4f(result.world,1.);
   result.pos=vec4f(p.xy,(p.z+p.w)*.5,p.w);
   return result;

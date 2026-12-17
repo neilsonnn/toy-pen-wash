@@ -81,6 +81,10 @@ function raise(bones,endpoint){
 
 export const bossCycle=12
 
+// The paper opens behind the raised hand. Cut the coat and its drawn
+// seams before posing the arm, leaving the wrist and cuff untouched.
+const shoulderCut=[-460,610,245,375]
+
 function beat(t,a,b,c,d){
   return T.MathUtils.smoothstep(t,a,b)*(1-T.MathUtils.smoothstep(t,c,d))
 }
@@ -248,10 +252,14 @@ export function createBoss(values={}){
     const central=tailor(m)
     const portraits=[central,clone(central),clone(central)]
     motion=portraits.map((root,index)=>{
+      root.visible=index===0
       const rig=root.children.find(o=>o.isSkinnedMesh).skeleton
       root.traverse(o=>{
         if(o.isSkinnedMesh)o.skeleton=rig
-        if(!index&&o.material?.userData.region==='cloth')o.userData.jacketCut=true
+        if(!index&&o.isSkinnedMesh){
+          o.userData.restCut=shoulderCut
+          if(o.material.userData.region==='cloth')o.userData.jacketCut=true
+        }
       })
       return pose(root,index,m)
     })

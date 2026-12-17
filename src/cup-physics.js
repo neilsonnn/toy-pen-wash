@@ -3,6 +3,7 @@ import models from './coffee-model.json' with {type:'json'}
 import {loadRapier} from './rapier.js'
 
 const timestep=1/120,units=500
+const linearDrag=.65,spinDrag=7
 const vertical=new Vector3(0,1,0),zero=new Vector3()
 const unitScale=new Vector3(1,1,1)
 const shells={
@@ -55,7 +56,7 @@ export async function createCupPhysics(vessels,beforeStep){
     const start=pivot.clone().applyQuaternion(startRotation).add(startPosition).divideScalar(units)
     const body=world.createRigidBody(R.RigidBodyDesc.dynamic()
       .setTranslation(...start).setRotation(startRotation).setCcdEnabled(true).setSleeping(true)
-      .setLinearDamping(.65).setAngularDamping(7))
+      .setLinearDamping(linearDrag).setAngularDamping(spinDrag))
     // A cylindrical foot gives a steady contact manifold on the flat
     // cloth. Let separate hulls describe the curved bowl and grip.
     collider(R.ColliderDesc.cylinder(3/units,radius/units).setTranslation(0,3/units,0),body)
@@ -78,6 +79,10 @@ export async function createCupPhysics(vessels,beforeStep){
   const up=new Vector3(),torque=new Vector3(),rotation=new Quaternion()
   const velocity=new Vector3(),omega=new Vector3(),drawingOrigin=new Vector3()
   function release(){
+    if(held){
+      held.body.setLinearDamping(linearDrag)
+      held.body.setAngularDamping(spinDrag)
+    }
     held=selected=null
   }
   function move(p){
@@ -95,16 +100,18 @@ export async function createCupPhysics(vessels,beforeStep){
     // A click lands on the last painted pose, even between substeps.
     held.root.worldToLocal(anchor.copy(hit)).sub(held.pivot).divideScalar(units)
     move(hit)
+    body.setLinearDamping(.18)
+    body.setAngularDamping(4)
     body.wakeUp()
     return true
   }
 
-  // Cornell's damped point spring, with reduced torque about the center
-  // of mass. Lifting by the handle tips the cup more than lifting the rim.
+  // Follow quick swipes across the table, but keep the lever short so
+  // a handle grab can tilt the cup without flipping it over.
   function pull(body){
     point.copy(anchor).applyQuaternion(rotation).add(body.translation())
-    force.subVectors(target,point).multiplyScalar(23).clampLength(0,2.6)
-      .sub(body.velocityAtPoint(point)).multiplyScalar(.29).clampLength(0,.34)
+    force.subVectors(target,point).multiplyScalar(32).clampLength(0,4.5)
+      .sub(body.velocityAtPoint(point)).multiplyScalar(.29).clampLength(0,.65)
       .multiplyScalar(body.mass())
     point.lerp(body.worldCom(),.83)
     body.applyImpulseAtPoint(force,point,true)

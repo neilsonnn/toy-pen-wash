@@ -16,7 +16,7 @@ fn readXYZ(p:u32) -> vec3f {
   return bitcast<vec3f>(vec3u(vertexData[p],vertexData[p+1],vertexData[p+2]));
 }
 
-@vertex fn triangleCorner(@builtin(vertex_index) corner:u32) -> WireVertex {
+@vertex fn triangleCorner(@builtin(vertex_index) corner:u32,@builtin(instance_index) face:u32) -> WireVertex {
   var index=corner;
   if(draw.params.z< -1.5){
     index=indexData[corner];
@@ -35,7 +35,7 @@ fn readXYZ(p:u32) -> vec3f {
     v.joints=vec4u(a&65535u,a>>16u,b&65535u,b>>16u);
   }
   if(draw.params.y!=0.){v.axis=readXYZ(p+14);}
-  let posed=deform(v);
+  let posed=deform(v,face);
   var out:WireVertex;
   out.pos=posed.pos;
   out.bary[corner%3u]=1.;

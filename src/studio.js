@@ -1,3 +1,4 @@
+import { maxFisheye,minimumZoom } from './lens.js'
 import { brushes } from './brushes.js'
 import { studies } from './studies.js'
 
@@ -25,7 +26,6 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const rotationOnly=settings.rotationOnly!=null&&add(gui,'rotationOnly','Rotation only')
   const rhythms={'On twos':'twos','On threes':'threes','On fours':'fours','Stutter · 2 2 5 3':'stutter'}
   const poses=cards&&add(gui,'animationRhythm','Poses',rhythms)
-  const orbitRhythm=cards&&add(gui,'cardRhythm','Orbit & redraw',rhythms)
 
   const film=folder('Recording')
   film.add(recording,'loop').name('Loop').onChange(ui.loop).listen()
@@ -53,9 +53,11 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   if(scene.interaction)gui.add(ui,'resetBodies').name('Refill & clean (B)')
   if(scene.optics){
     const glass=gui.addFolder('Glass & light')
-    range(glass,'ior','Glass IOR',1,1.8)
-    range(glass,'reflection','Reflection')
-    range(glass,'caustics','Caustics')
+    if(!scene.simpleGlass){
+      range(glass,'ior','Glass IOR',1,1.8)
+      range(glass,'reflection','Reflection')
+      range(glass,'caustics','Caustics')
+    }
     glass.add(settings.environment,'angle',-180,180,1).name('Azimuth').onChange(change)
     glass.add(settings.environment,'elevation',25,85,1).name('Elevation').onChange(change)
     glass.add(settings.environment,'spec',0,2,.01).name('White glints').onChange(change)
@@ -65,13 +67,18 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const camera=folder('Camera')
   const portrait=views.list.some(([, ,aim])=>!aim)&&camera.add(ui,'portrait').name('Portrait')
   if(settings.gaze)add(camera,'gaze','Gaze',{'Idle glances':'idle','Look at camera':'camera','Reference':'still'})
-  range(camera,'fisheye','Fisheye',0,65,1)
-  range(camera,'distortion','Distortion',-.2,.42)
-  range(camera,'horizon','Horizon curve',0,.32,.005)
-  range(camera,'framing','Framing',.8,1.55)
+  const zoom=camera.add(scene.inputCamera,'zoom',.35,5,.01).name('Lens zoom').listen().onChange(()=>{
+    scene.inputCamera.updateProjectionMatrix()
+    change()
+  })
+  if(study.style?.streetLens)add(camera,'streetLens','Hillside lens')
+  const fisheyeFov=range(camera,'fisheye','Fisheye diagonal (°)',0,maxFisheye(settings),1)
+  const distortion=range(camera,'distortion','Distortion',-.2,.42)
+  const horizon=range(camera,'horizon','Horizon curve',0,.32,.005)
+  const framing=range(camera,'framing','Framing',.8,1.55)
   function lens(style){
     const {fisheye=0,distortion=0,framing=1,horizon=0}=style
-    Object.assign(settings,{fisheye,distortion,framing,horizon})
+    Object.assign(settings,{fisheye,distortion,framing,horizon,streetLens:!!style.streetLens})
     change()
   }
   action(camera,'Straight lens',()=>lens({}))
@@ -89,22 +96,22 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   }
 
   const timing=folder('Animation')
-  const rhythm=orbitRhythm||add(timing,'cardRhythm','Camera redraw',rhythms)
+  add(timing,'cameraReink','Camera reink',{Off:0,...rhythms})
+  add(timing,'cameraRewash','Camera rewash',{Off:0,...rhythms})
+  add(timing,'holdCamera','Hold whole camera')
+  const objectHold=cards&&add(timing,'holdObjects','Hold object views')
   const lock=cards&&add(timing,'cardLock','Lock position')
+  const intervals={Off:0,'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,'6 frames':6,'8 frames':8,'12 frames':12,'24 frames':24}
+  add(timing,'washRedraw','Wash redraw',intervals)
+  add(timing,'inkRedraw','Line redraw',intervals)
+  const motion=add(timing,'repaintMotion','Repaint moving objects')
+  range(timing,'redrawOffset','Redraw offset ×',0,20,.25)
   const parts=[]
   if(study.figure&&!notes){
     const holds={'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,Smooth:0}
     if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='smoker'?'Smoke':'Head & body',holds))
     parts.push(add(timing,'eyeFrames','Eyes',holds))
   }
-  add(cards?gui:timing,'cameraRedraw','Redraw on camera')
-  add(cards?gui:timing,'refresh24','Refresh on 24s')
-  range(cards?gui:timing,'redrawOffset','Redraw offset ×',0,20,.25)
-  const rates=[
-    add(timing,'redraw','Redraw',{'24 frames':24,'12 frames':12,'2 frames':2,Off:0}),
-    add(timing,'repaintMotion','Motion on '+(settings.motionFrames??2)+'s'),
-    add(timing,'inkRedraw','Ink redraw',{'2 frames':2,'3 frames':3,'4 frames':4,'12 frames':12,'24 frames':24,Off:0})
-  ]
   range(timing,'inkVariation','Pen pressure',0,2)
   action(timing,'Previous frame',()=>ui.stepFrame(-1))
   action(timing,'Next frame',()=>ui.stepFrame(1))
@@ -124,6 +131,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   range(water,'underwash','Underpainting',0,2.5)
   range(water,'registration','Ink offset',0,3)
   range(water,'bleed','Overpaint',0,3)
+  add(water,'paperOnMesh','Paper on mesh')
   range(water,'grain','Paper texture',0,2.5)
 
   const pen=folder('Ink')
@@ -134,18 +142,20 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   range(pen,'inkTint','Pigment tint',0,1)
   range(pen,'breaks','Pen lifts',0,1)
   range(pen,'scrawl','Scribble',0,2.5)
+  range(pen,'scrawlScale','Scribble scale',.25,4,.05)
   if(!scene.optics)range(pen,'warp','Mesh irregularity',0,1.75)
   range(pen,'rough','Roughness')
   range(pen,'density','Ink density',0,1.65)
   pen.addColor(settings,'pen').name('Ink color').onChange(change)
 
   const cut=folder('Cut paint & ink')
-  add(cut,'clipSpace','Space',{Off:'off',World:'world',Object:'object',Screen:'screen'})
-  range(cut,'bottomCut','Height',-4,1.5,.005)
-  range(cut,'clipRoll','Angle',-180,180,1)
+  add(cut,'clipSpace','Space',{Off:'off',World:'world',Object:'object',Screen:'screen',Frame:'frame'})
+  const padding=range(cut,'clipPadding','Padding',0,.45,.001)
+  const height=range(cut,'bottomCut','Height',-4,1.5,.005)
+  const roll=range(cut,'clipRoll','Angle',-180,180,1)
   const tilt=range(cut,'clipTilt','Depth tilt',-90,90,1)
   range(cut,'clipRough','Rough edge',0,2)
-  if(study.lowerEdge)add(cut,'clipProfile','Shaped edge')
+  const profile=study.lowerEdge&&add(cut,'clipProfile','Shaped edge')
   if(views.list.some(([, ,aim])=>!aim))add(cut,'clipModels','Clip model views')
   const edge=folder('Paper edge')
   edge.add(ui,'edge',choices(['Off','Paper only','By surface'])).name('Vignette')
@@ -155,6 +165,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   range(edge,'torn','Broken edge')
   range(edge,'softness','Feather',0,1)
   add(edge,'keepInk','Keep ink at edges')
+  const outline=range(edge,'outlineInset','Outline inset',0,1,.005)
   range(edge,'worldCut','World cut',0,1)
   range(edge,'slope','Cut angle',-180,180,1)
   add(edge,'linkPaper','Sync across scenes')
@@ -194,26 +205,34 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     panel.addColor(data,'tint').name('Shadow').onChange(change)
     panel.addColor(data,'glint').name('Glint').onChange(change)
   }
-  if(study.figure)light('figure',notes||study.id==='audio'||study.environment?'Object lighting':'Character lighting')
+  if(study.figure)light('figure',notes||study.id==='tapedeck'||study.environment?'Object lighting':'Character lighting')
   if(study.environment&&!scene.optics)light('environment',notes?'Room lighting':'Environment lighting')
   gui.add(ui,'resetStudy').name('Reset scene')
 
   const controllers=gui.controllersRecursive()
   return function refresh(){
+    zoom.min(minimumZoom(settings))
+    fisheyeFov.show(!settings.streetLens)
+    for(const control of [distortion,horizon,framing])control.show(settings.streetLens||!settings.fisheye)
     if(cast)cast.show(!views.solo)
-    rhythm.show(settings.cardOrbit||settings.cameraRedraw)
-    rhythm.name(settings.cardOrbit?'Orbit & redraw':'Camera redraw')
     if(rotationOnly)rotationOnly.enable(settings.cardOrbit)
     if(cards){
-      poses.show(settings.cardOrbit)
-      lock.show(settings.cardOrbit)
+      poses.show(settings.cardOrbit||settings.holdCamera)
+      objectHold.show(settings.cardOrbit&&!settings.holdCamera)
+      lock.show(settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera)
     }
     for(const control of parts)control.show(!settings.cardOrbit)
-    for(const control of rates)control.show(!settings.cardOrbit&&!settings.cameraRedraw&&!settings.refresh24)
+    motion.show(settings.washRedraw>(settings.motionFrames??2))
     if(portrait)portrait.enable(views.solo)
     bands.show(settings.brush==='filbert')
     bristles.show(settings.brush==='filbert')
-    tilt.enable(settings.clipSpace!=='screen')
+    const framed=settings.clipSpace==='frame'
+    padding.show(framed)
+    height.show(!framed)
+    roll.show(!framed)
+    tilt.show(!framed).enable(settings.clipSpace!=='screen')
+    if(profile)profile.show(!framed)
+    outline.enable(settings.keepInk&&settings.vignette>0)
     for(const key of Object.keys(blank))blank[key]=settings.blank.includes(key)
     const n=settings.marks.length
     brush.enable(n<32)
