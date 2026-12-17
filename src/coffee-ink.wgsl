@@ -8,10 +8,16 @@
   return vec4f(f32((id<<1u)&2u)*2.-1.,f32(id&2u)*2.-1.,0.,1.);
 }
 
+// Alpha encodes material IDs. Read the nearest texel without blending
+// IDs, while keeping pen width and surface normals in screen pixels.
+fn opticalAt(p:vec2i)->vec4f {
+  let size=vec2i(textureDimensions(surface));
+  let pixel=clamp(p,vec2i(0),size-1);
+  let scale=vec2f(textureDimensions(optics))/vec2f(size);
+  return textureLoad(optics,vec2i((vec2f(pixel)+.5)*scale),0);
+}
 fn crease(p:vec2i,medium:f32,n:vec2f,glass:bool)->f32 {
-  // The optical alpha identifies the material and transmitted liquid.
-  // RGB includes reflected images and shadows, which belong to the wash.
-  let neighbor=textureLoad(optics,p,0).a;
+  let neighbor=opticalAt(p).a;
   if(neighbor==0.){return select(0.,.68,glass);}
   if(neighbor>.5){return 0.;}
   let fold=distance(n,textureLoad(surface,p,0).rg);
@@ -21,7 +27,7 @@ fn crease(p:vec2i,medium:f32,n:vec2f,glass:bool)->f32 {
 struct Mark { @location(0) color:vec4f, @location(1) fill:f32 }
 @fragment fn ink(@builtin(position) pos:vec4f)->Mark {
   let p=vec2i(pos.xy);
-  let c=textureLoad(optics,p,0);
+  let c=opticalAt(p);
   if(c.a==0.||c.a>.5){discard;}
   // Use the visible mesh's overlap pressure, including during a grab.
   // Flying drops only need their silhouette, never an optical line

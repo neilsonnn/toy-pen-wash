@@ -4,7 +4,8 @@ struct Camera {
   sun:vec3f, ior:f32,
   shadow:vec3f, shadowLoad:f32,
   reflection:f32, caustics:f32, gloss:f32, holding:f32,
-  eye:vec3f, right:vec3f, up:vec3f, forward:vec3f,
+  eye:vec3f, refraction:f32, right:vec3f, porcelainSamples:f32,
+  up:vec3f, forward:vec3f,
   heldRight:vec3f, heldUp:vec3f, heldForward:vec3f,
   cards:array<vec4f,cardCount>,
   cupInverse:mat4x4f, potInverse:mat4x4f,
@@ -64,6 +65,11 @@ fn follow(origin:vec3f,direction:vec3f,initial:Hit)->Path {
     wet=wet||h.material==water;
     let entering=dot(d,h.normal)<0.;
     let next=select(media&(~h.material),media|h.material,entering);
+    if(camera.refraction==0.){
+      media=next;
+      h=trace(p,d,tableDistance(p,d));
+      continue;
+    }
     let etaIn=indexOfRefraction(media);
     let etaOut=indexOfRefraction(next);
     let n=select(-h.normal,h.normal,entering);
@@ -91,7 +97,7 @@ fn follow(origin:vec3f,direction:vec3f,initial:Hit)->Path {
 const blocked=0x80000000u;
 // At low elevations cover the longer shadows without growing the buffer.
 // Keep the tabletop's center and texel scale identical in both directions.
-fn texelSize()->f32 {
+fn texelSize(grid:vec2u)->f32 {
   let drift=abs(camera.sun.xz)/camera.sun.y;
   let extent=max(vec2f(530.,470.)+drift*40.,vec2f(325.,310.)+drift*220.);
   let bounds=max(extent,vec2f(155.,65.)+drift*345.);
@@ -102,7 +108,8 @@ fn texelSize()->f32 {
 // retains the solid shadow of coffee, even inside the closed press.
 @compute @workgroup_size(8,8)
 fn directShadows(@builtin(global_invocation_id) id:vec3u){
-  let q=(vec2f(id.xy)+.5-.5*vec2f(grid))*texelSize();
+  let grid=textureDimensions(developed);
+  let q=(vec2f(id.xy)+.5-.5*vec2f(grid))*texelSize(grid);
   let t=800./camera.sun.y;
   let p=vec3f(q.x,0.,q.y)+t*camera.sun;
   let empty=Hit(t,vec3f(0.),0u);
@@ -121,7 +128,8 @@ fn directShadows(@builtin(global_invocation_id) id:vec3u){
 
 @compute @workgroup_size(8,8)
 fn emitPhotons(@builtin(global_invocation_id) id:vec3u){
-  let q=(vec2f(id.xy)+.5-.5*vec2f(grid))*texelSize();
+  let grid=textureDimensions(developed);
+  let q=(vec2f(id.xy)+.5-.5*vec2f(grid))*texelSize(grid);
   let t=800./camera.sun.y;
   let p=vec3f(q.x,0.,q.y)+t*camera.sun;
   let d=-camera.sun;
@@ -131,7 +139,7 @@ fn emitPhotons(@builtin(global_invocation_id) id:vec3u){
   if(h.material!=glass && h.material!=water){return;}
   let path=follow(p,d,h);
   if(path.material!=0u || path.dir.y>=0.){return;}
-  let landed=vec2i(floor(path.point.xz/texelSize()+.5*vec2f(grid)));
+  let landed=vec2i(floor(path.point.xz/texelSize(grid)+.5*vec2f(grid)));
   if(any(landed<vec2i(0)) || any(landed>=vec2i(grid))){return;}
   let energy=256.*(1.-path.fresnel)*exp(-.001*path.distance);
   atomicAdd(&flux[u32(landed.x)+u32(landed.y)*grid.x],u32(energy));
@@ -139,6 +147,7 @@ fn emitPhotons(@builtin(global_invocation_id) id:vec3u){
 
 @compute @workgroup_size(8,8)
 fn developLight(@builtin(global_invocation_id) id:vec3u){
+  let grid=textureDimensions(developed);
   var sum=vec2f(0.);
   for(var j=-3;j<=3;j++){
     for(var i=-3;i<=3;i++){
@@ -197,11 +206,13 @@ fn stained(base:vec3f,xz:vec2f)->vec3f {
 fn table(xz:vec2f)->vec3f {
   let rough=vec2f(paperNoise(xz*.035),paperNoise(xz.yx*.038))+
             .39*vec2f(paperNoise(xz*.19),paperNoise(xz*.22+31.));
-  let uv=.5+(xz+rough*9.)/(vec2f(grid)*texelSize());
+  let grid=textureDimensions(illumination);
+  let uv=.5+(xz+rough*9.)/(vec2f(grid)*texelSize(grid));
   let light=textureSampleLevel(illumination,linearFilter,uv,0.).rg;
   let border=1.-smoothstep(.47,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
-  let shadow=select(smoothstep(.22,.74,light.x),light.x,simpleGlass)*border;
-  let edge=select(1.-smoothstep(.02,.32,abs(light.x-.5)),0.,simpleGlass);
+  let direct=camera.caustics<=0.;
+  let shadow=select(smoothstep(.22,.74,light.x),light.x,direct)*border;
+  let edge=select(1.-smoothstep(.02,.32,abs(light.x-.5)),0.,direct);
   let focus=4.*light.y*camera.caustics*border;
   let bright=smoothstep(.89,1.27,focus);
   let amber=smoothstep(.64,.92,focus)*(1.-bright);
@@ -283,15 +294,15 @@ fn brew(world:vec3f,n:vec3f,d:vec3f,cup:bool)->vec3f {
 }
 
 // Sample a disk around the central ray for soft shadows and rough glaze.
-const glazeSamples=7;
+const shadowSamples=7;
 fn rayBasis(axis:vec3f)->mat2x3f {
   let up=select(vec3f(0.,1.,0.),vec3f(1.,0.,0.),abs(axis.y)>.90);
   let tangent=normalize(cross(up,axis));
   return mat2x3f(tangent,cross(axis,tangent));
 }
-fn diskRay(axis:vec3f,basis:mat2x3f,i:i32,spread:f32,phase:f32)->vec3f {
+fn diskRay(axis:vec3f,basis:mat2x3f,i:i32,count:i32,spread:f32,phase:f32)->vec3f {
   let azimuth=f32(i)*2.399963+phase;
-  let radius=spread*sqrt((f32(i)+.5)/f32(glazeSamples));
+  let radius=spread*sqrt((f32(i)+.5)/f32(count));
   return normalize(axis+basis*(radius*vec2f(cos(azimuth),sin(azimuth))));
 }
 
@@ -327,10 +338,10 @@ fn opaque(path:Path,primary:bool)->vec3f {
       // A reflected saucer needs its own cast shadows. The reflection
       // lobe already filters the secondary hits, so one beam per hit
       // gives the same soft edge without nesting two sample loops.
-      let beams=select(1,glazeSamples,primary && !simpleGlass);
+      let beams=select(1,shadowSamples,primary && !simpleGlass);
       var blocked=0.;
       for(var i=0;i<beams;i++){
-        let beam=select(diskRay(sun,basis,i,.083,phase),sun,simpleGlass);
+        let beam=select(diskRay(sun,basis,i,shadowSamples,.083,phase),sun,simpleGlass);
         let occluder=trace(p+n*.18,beam,1200.);
         if(occluder.material!=0u){
           blocked+=select(1.,.23,occluder.material<=water);
@@ -367,14 +378,15 @@ fn opaque(path:Path,primary:bool)->vec3f {
 }
 
 fn porcelainReflection(base:vec3f,p:vec3f,n:vec3f,r:vec3f,angle:f32)->vec3f {
-  if(camera.reflection<=0.){return base;}
+  let samples=i32(camera.porcelainSamples);
+  if(camera.reflection<=0. || samples==0){return base;}
   let basis=rayBasis(r);
   let phase=1.6*paperNoise((p.xz+p.y*vec2f(.23,.79))*.08);
   var reflectedWash=vec3f(0.);
   var reflectedClay=0.;
   var total=0.;
-  for(var i=0;i<glazeSamples;i++){
-    let ray=diskRay(r,basis,i,.036,phase);
+  for(var i=0;i<samples;i++){
+    let ray=select(diskRay(r,basis,i,samples,.036,phase),r,samples==1);
     let weight=smoothstep(0.,.16,dot(n,ray));
     total+=weight;
     if(weight<=0.){continue;}

@@ -52,6 +52,12 @@ The two reels drive the same length of tape at different angular speeds. The dec
 
 Drag the cup, tumbler, press or water carafe to pick it up. Scroll while holding to change its depth. The press stays sealed as the coffee sloshes inside. Crema follows the rim of the coffee, and thin drops let more light through. Only the tablecloth absorbs spills. A second spill of water can lighten the coffee stain. Press **B** to return the vessels, refill them and clear the cloth. The reset arrow also restores the camera.
 
+On desktop, open **Settings → Glass & light**. Reflection and refraction start off. Turn on **Refraction** to bend light through the glass and water. Setting **Caustics** to zero keeps the distortion and skips the extra light tracing on the table.
+
+- **Optical resolution** defaults to 67%. Use 50% for fewer rays or 100% for finer detail. The pen still draws at full resolution.
+- **Light map** defaults to 768 × 512. Choose 1536 × 1024 for finer shadows and caustics.
+- **Porcelain reflections** lets you keep reflections on glass and metal while skipping the cup and saucer. With **Reflection** on, choose Off, 1, 3 or 7 rays per porcelain pixel.
+
 On touch-first devices, the glass and water use transparent washes with direct sunlight and cast shadows. Live reflections, refraction and caustics are disabled. The liquids and spills use the same simulation on all devices.
 
 ### Room and street drawings

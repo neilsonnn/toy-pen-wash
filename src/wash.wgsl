@@ -323,8 +323,7 @@ fn wash(input: Vertex) -> Deposit {
       let spark=smoothstep(.976,.994,dot(N,normalize(vec3f(-.48,.58,.67))));
       if(draw.base.b>.6){
         // Coffee uses lighting.w for drop distortion, zero for clear mobile glass.
-        let q=clamp(vec2i(input.pos.xy+frame.lighting.w*N.xy),vec2i(0),vec2i(frame.screen.xy)-1);
-        let through=textureLoad(opticalMap,q,0).rgb;
+        let through=opticalColor(input.pos.xy+frame.lighting.w*N.xy).rgb;
         col=mix(through,col,.22+.55*(1.-N.z));
       }else{
         let path=input.undertone*max(.18,N.z);
@@ -334,7 +333,7 @@ fn wash(input: Vertex) -> Deposit {
     }
   }
   else if (frame.lighting.x==1.) {
-    let exposed=textureLoad(opticalMap,vec2i(input.pos.xy),0);
+    let exposed=opticalColor(input.pos.xy);
     col=exposed.rgb;
     sheen=step(.5,exposed.a);
   }
@@ -521,6 +520,14 @@ fn wash(input: Vertex) -> Deposit {
 @group(2) @binding(2) var opticalMap:texture_2d<f32>;
 @group(2) @binding(3) var lightDepth:texture_depth_2d;
 @group(2) @binding(4) var lightFilter:sampler_comparison;
+
+// Interpolate the optical wash at paper resolution. The shared pigment
+// sampler repeats, so keep the footprint inside the image at the edges.
+fn opticalColor(pixel:vec2f)->vec4f {
+  let inset=.5/vec2f(textureDimensions(opticalMap));
+  let uv=clamp(pixel/frame.screen.xy,inset,1.-inset);
+  return textureSampleLevel(opticalMap,washSampler,uv,0.);
+}
 
 // Cast a short, broken wash on the receiving surface. Pen marks are added
 // later, so turning off the paint also removes shadow pigment.

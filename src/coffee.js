@@ -100,41 +100,45 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
   const params=new Float32Array(matrices+32+potSamples+cupSamples)
   const uniform=device.createBuffer({size:params.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const shared=[storage(nodes),storage(triangles),{buffer:uniform}]
-  const w=simpleGlass?768:1536,h=simpleGlass?512:1024
   const counts=`
-    const simpleGlass=${simpleGlass};
-    const grid=vec2u(${w},${h});
+    override simpleGlass:bool=${simpleGlass};
     const cardCount=${roots.length}u;
     const potSamples=${potSamples}u;
     const cupSamples=${cupSamples}u;
   `
   const module=device.createShaderModule({label:'Still life · optical paths',code:traversal+counts+optics})
-  const pipeline=entryPoint=>device.createComputePipeline({label:entryPoint,layout:'auto',compute:{module,entryPoint}})
+  const pipeline=(entryPoint,constants)=>device.createComputePipeline({label:entryPoint,layout:'auto',compute:{module,entryPoint,constants}})
   const bind=(pipeline,resources)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
     entries:resources.flatMap((resource,binding)=>resource?[{resource,binding}]:[])})
   const texture=(width,height)=>device.createTexture({size:[width,height],format:'rgba8unorm',
     usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING})
   const expose=pipeline('expose')
-  const light=texture(w,h).createView()
-  // Direct shadows write the light map in one pass. Only full optics
-  // needs storage for photons landing elsewhere on the cloth.
-  function createLightPass(){
-    if(simpleGlass){
-      const shadows=pipeline('directShadows')
-      const group=bind(shadows,[...shared,null,light])
-      return encoder=>run(encoder,shadows,group,w,h)
-    }
-    const photons=pipeline('emitPhotons'),develop=pipeline('developLight')
-    const flux=device.createBuffer({size:w*h*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST})
-    const source=bind(photons,[...shared,{buffer:flux}])
-    const resolve=bind(develop,[null,null,null,{buffer:flux},light])
-    return encoder=>{
-      encoder.clearBuffer(flux)
-      run(encoder,photons,source,w,h)
-      run(encoder,develop,resolve,w,h)
-    }
+  // Direct shadows collect transparent layers in a single traversal,
+  // even when the camera sees full glass reflections.
+  const shadows=pipeline('directShadows',{simpleGlass:1})
+  let photons,develop,lightMap,light,direct,flux,source,resolve
+  function resizeLight(w){
+    lightMap?.destroy()
+    flux?.destroy()
+    flux=null
+    lightMap=texture(w,w*2/3)
+    light=lightMap.createView()
+    direct=bind(shadows,[...shared,null,light])
   }
-  const illuminate=createLightPass()
+  function illuminate(encoder,caustics){
+    const {width:w,height:h}=lightMap
+    if(!caustics)return run(encoder,shadows,direct,w,h)
+    if(!flux){
+      photons??=pipeline('emitPhotons')
+      develop??=pipeline('developLight')
+      flux=device.createBuffer({size:w*h*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST})
+      source=bind(photons,[...shared,{buffer:flux},light])
+      resolve=bind(develop,[null,null,null,{buffer:flux},light])
+    }
+    encoder.clearBuffer(flux)
+    run(encoder,photons,source,w,h)
+    run(encoder,develop,resolve,w,h)
+  }
   const sample=device.createSampler({magFilter:'linear',minFilter:'linear'})
   let image,view,groups
   function run(encoder,pipeline,group,width,height){
@@ -163,14 +167,19 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
   }
   const world=new T.Matrix4(),eye=new T.Vector3()
   function render(encoder,camera,frame,settings,cards){
-    const [width,height]=frame.subarray(32,34)
+    const scale=simpleGlass?1:settings.opticalScale
+    const width=Math.ceil(frame[32]*scale),height=Math.ceil(frame[33]*scale)
     const changed=image?.width!==width||image?.height!==height
     if(changed){
       image?.destroy()
       image=texture(width,height)
       view=image.createView()
-      groups=cloth.sheets.map(sheet=>bind(expose,[...shared,null,null,light,sample,view,sheet]))
+      guide=null // The ink pass also binds this view, even at fixed screen size.
     }
+    const lightWidth=simpleGlass?768:settings.lightWidth
+    const lightChanged=lightMap?.width!==lightWidth
+    if(lightChanged)resizeLight(lightWidth)
+    if(changed||lightChanged)groups=cloth.sheets.map(sheet=>bind(expose,[...shared,null,null,light,sample,view,sheet]))
     let geometryChanged=false
     for(const vessel of vessels){
       const {root,fluid,index}=vessel
@@ -192,11 +201,15 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
     params.set(cup.fluid.rimRadii,matrices+32+potSamples)
     params.set(frame.subarray(60,63))
     params[3]=settings.ior
-    params.set([...frame.subarray(64,67),settings.cast,settings.reflection,settings.caustics,settings.environment.spec,0],4)
+    const caustics=!simpleGlass&&settings.refraction?settings.caustics:0
+    params.set([...frame.subarray(64,67),settings.cast,settings.reflections?settings.reflection:0,
+      caustics,settings.environment.spec,0],4)
     // World-space origin and axes of the orthographic sensor.
     const m=camera.matrixWorld.elements
     const sx=frame[240]/frame[16],sy=frame[240]/frame[21]
-    params.set([m[12],m[13],m[14],0,m[0]*sx,m[1]*sx,m[2]*sx,0,m[4]*sy,m[5]*sy,m[6]*sy,0,-m[8],-m[9],-m[10]],12)
+    params.set([m[12],m[13],m[14],Number(settings.refraction),
+      m[0]*sx,m[1]*sx,m[2]*sx,settings.porcelainSamples,
+      m[4]*sy,m[5]*sy,m[6]*sy,0,-m[8],-m[9],-m[10]],12)
     // Undo the same projected shift and depth offset used by mesh.wgsl.
     // The table keeps the live sensor above, even between drawings.
     if(cards){
@@ -215,10 +228,11 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
         params.set([eye.x,eye.y,eye.z,treeEnds[i]],40+4*i)
       }
     }
-    if(!changed&&!geometryChanged&&!stained&&params.every((v,i)=>v===previous[i]))return view
+    if(!changed&&!lightChanged&&!geometryChanged&&!stained&&params.every((v,i)=>v===previous[i]))return view
     device.queue.writeBuffer(uniform,0,params)
-    if(geometryChanged||params.subarray(0,4).some((v,i)=>v!==previous[i])){
-      illuminate(encoder)
+    const modeChanged=(caustics>0)!==(previous[9]>0)
+    if(lightChanged||geometryChanged||modeChanged||params.subarray(0,4).some((v,i)=>v!==previous[i])){
+      illuminate(encoder,caustics>0)
     }
     run(encoder,expose,groups[cloth.index],width,height)
     return view
