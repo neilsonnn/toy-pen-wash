@@ -1,3 +1,4 @@
+import {mobile} from './mobile.js'
 import * as T from 'three'
 import {group,box,cyl,ring,wire,line,paint,ink,batchHardware,surface} from './drawing-kit.js'
 import {paintLayers,glazeColor} from './paint.js'
@@ -732,6 +733,7 @@ export default function createNeon(){
   camera.lookAt(target)
   sky(scene,animate)
   const root=group(scene)
+  root.userData.compactStrokes=mobile
   road(root)
   distant(root)
   west(root,animate)

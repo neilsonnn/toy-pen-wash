@@ -23,13 +23,13 @@ Run `npm test` to check the engine or `npm run build` to generate the static gal
 
 ## Compare a drawing
 
-Select a handwritten scene name in the upper left. The red ring marks the current scene. The sliders in the upper right open **Settings**. The fountain pen nib immediately to their left toggles **Slow physics**. It turns red when enabled. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.
+Tap the handwritten name in the upper left to choose a scene. The comparison slider sits at the top between the scene menu and **Reset view**. The sliders icon in the upper right opens **Settings**, where you can toggle **Slow physics**. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.
 
-- In any study with a reference painting, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. Pinching or scrolling changes lens zoom from the current position, even in Hillside. The reference stays fixed. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
+- In any study with a reference painting, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. Pinching or scrolling changes lens zoom from the current position, even in Hillside. The reference scales with lens zoom and stays centered during orbit. Views start and reset at 1× on all devices. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
 - With the divider focused, use the left and right arrows for 1% steps or hold **Shift** for 10%. **Home** hides the original and **End** reveals it in full.
 - Open **Settings** and turn on **Topology** to see the triangles of the posed surfaces through the same lens. Turn it off to return to your previous paint and ink settings.
 - In the upper-right panel, **View** selects a camera or an isolated model where available. Select a model to enable **Camera → Portrait**.
-- In scenes with view presets, use the **Turnaround** icon left of **Reset view** or press **O**. The camera traces a small figure eight around the current view every six seconds. Click again to hold the angle, drag to take over, or reset to return to the reference.
+- In scenes with view presets, press **O**. The camera traces a small figure eight around the current view every six seconds. Press it again to hold the angle, drag to take over, or reset to return to the reference.
 
 ## Scenes
 
@@ -46,19 +46,19 @@ Select a handwritten scene name in the upper left. The red ring marks the curren
 
 ### Tapedeck
 
-The two reels drive the same length of tape at different angular speeds. The deck and amplifier needles share the gallery’s **Slow physics** pose rhythm. Switch it off for continuous motion. Press **P** to pause, then use **,** and **.** to step through the drawings.
+The two reels drive the same length of tape at different angular speeds. All deck parts and amplifier needles move continuously by default. Enable **Slow physics** to hold poses. Press **P** to pause, then use **,** and **.** to step through the drawings.
 
 ### Coffee
 
 Drag the cup, tumbler, press or water carafe to pick it up. Vessels automatically right themselves by default. Turn off **Settings → Keep upright** to let them tumble and land on their sides. Scroll while holding to change its depth. The press stays sealed as the coffee sloshes inside. Crema follows the rim of the coffee, and thin drops let more light through. Only the tablecloth absorbs spills. A second spill of water can lighten the coffee stain. Press **B** to return the vessels, refill them and clear the cloth. The reset arrow also restores the camera.
 
-On desktop, open **Settings → Glass & light**. Reflection and refraction start on. **Refraction** bends light through the glass and water. Setting **Caustics** to zero keeps the distortion and skips the extra light tracing on the table.
+Open **Settings → Glass & light**. Reflection and refraction start on. **Refraction** bends light through the glass and water. Setting **Caustics** to zero keeps the distortion and skips the extra light tracing on the table.
 
 - **Optical resolution** defaults to 67%. Use 50% for fewer rays or 100% for finer detail. The pen still draws at full resolution.
 - **Light map** defaults to 768 × 512. Choose 1536 × 1024 for finer shadows and caustics.
 - **Porcelain reflections** lets you keep reflections on glass and metal while skipping the cup and saucer. With **Reflection** on, choose Off, 1, 3 or 7 rays per porcelain pixel.
 
-On touch-first devices, the glass and water use transparent washes with direct sunlight and cast shadows. Live reflections, refraction and caustics are disabled. The liquids and spills use the same simulation on all devices.
+Touch devices start with reflection and refraction enabled at 50% optical resolution with a 384 × 256 light map.
 
 ### Room and street drawings
 

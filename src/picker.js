@@ -1,18 +1,15 @@
 // Keep the drawing controls alive when a scene replaces its lil-gui settings.
 export function makePicker(gui,ui){
   const tools=document.querySelector('#tools')
-  const picker=tools.querySelector('#picker')
   const choices=tools.querySelectorAll('[data-scene]')
+  const menu=tools.querySelector('#scene-menu select')
+  menu.onchange=()=>{ui.scene=menu.value}
   const slider=tools.querySelector('#reveal')
-  const turnaround=tools.querySelector('#turnaround')
-  const slowPhysics=tools.querySelector('#slow-physics')
   const settings=tools.querySelector('#settings')
   gui.domElement.id='studio'
-  for(const button of choices){
-    button.onclick=()=>{ui.scene=button.dataset.scene}
+  for(const label of choices){
+    menu.add(new Option(label.getAttribute('aria-label'),label.dataset.scene))
   }
-  turnaround.onclick=ui.toggleTurnaround
-  slowPhysics.onclick=ui.toggleSlowPhysics
   const reset=tools.querySelector('#reset-view')
   slider.oninput=()=>{ui.split=slider.valueAsNumber}
   function panel(open){
@@ -51,19 +48,14 @@ export function makePicker(gui,ui){
       }
       reset.title=label+(interaction?' · B to refill and clean without moving the camera':' (0)')
       reset.setAttribute('aria-label',label)
-      slowPhysics.setAttribute('aria-pressed',String(style.cardOrbit))
-      slowPhysics.title=style.cardOrbit?'Slow physics · On':'Slow physics · Off'
-      settings.title='Settings (S)'
-      for(const button of choices)button.setAttribute('aria-pressed',String(button.dataset.scene===study.id))
-      picker.classList.toggle('linework',!study.ref)
+      menu.value=study.id
+      for(const name of choices)name.classList.toggle('active',name.dataset.scene===study.id)
       const bg=study.live.scene.background
       // Full-bleed skies and canopies can cross the picker as we orbit.
       // Reverse the ink over them just as we do in a dark room.
       const adaptive=study.darkSky||style.dark||(bg?.isColor&&Math.max(bg.r,bg.g,bg.b)<.18)
       tools.classList.toggle('dark',!!adaptive&&!style.topology&&!style.lineOnly)
       slider.setAttribute('aria-label',study.ref?'Reference':'Linework')
-      turnaround.hidden=!ui.canTurn
-      turnaround.setAttribute('aria-pressed',String(ui.turning))
       setSplit(ui.split)
     }
   }

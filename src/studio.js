@@ -57,16 +57,14 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   let strength,porcelain,ior,caustics
   if(scene.optics){
     const glass=gui.addFolder('Glass & light')
-    if(!scene.simpleGlass){
-      add(glass,'opticalScale','Optical resolution',{'50%':.5,'67%':2/3,'100%':1})
-      add(glass,'lightWidth','Light map',{'768 × 512':768,'1536 × 1024':1536})
-      add(glass,'reflections','Reflection')
-      strength=range(glass,'reflection','Reflection strength')
-      porcelain=add(glass,'porcelainSamples','Porcelain reflections',{Off:0,'1 ray':1,'3 rays':3,'7 rays':7})
-      add(glass,'refraction','Refraction')
-      ior=range(glass,'ior','Glass IOR',1,1.8)
-      caustics=range(glass,'caustics','Caustics')
-    }
+    add(glass,'opticalScale','Optical resolution',{'50%':.5,'67%':2/3,'100%':1})
+    add(glass,'lightWidth','Light map',{'384 × 256':384,'768 × 512':768,'1536 × 1024':1536})
+    add(glass,'reflections','Reflection')
+    strength=range(glass,'reflection','Reflection strength')
+    porcelain=add(glass,'porcelainSamples','Porcelain reflections',{Off:0,'1 ray':1,'3 rays':3,'7 rays':7})
+    add(glass,'refraction','Refraction')
+    ior=range(glass,'ior','Glass IOR',1,1.8)
+    caustics=range(glass,'caustics','Caustics')
     glass.add(settings.environment,'angle',-180,180,1).name('Azimuth').onChange(change)
     glass.add(settings.environment,'elevation',25,85,1).name('Elevation').onChange(change)
     glass.add(settings.environment,'spec',0,2,.01).name('White glints').onChange(change)

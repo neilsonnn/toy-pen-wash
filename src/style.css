@@ -22,7 +22,7 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 }
 #divider{
   position:absolute;top:0;bottom:0;left:var(--split);width:20px;transform:translateX(-50%);
-  height:var(--page-height);margin:auto 0;
+  height:min(100%,var(--page-height));margin:auto 0;
   pointer-events:auto;cursor:ew-resize;touch-action:none;outline:none
 }
 
@@ -47,6 +47,8 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
   --right:calc(env(safe-area-inset-right) + clamp(10px,1.65vw,32px))
 }
 #tools{
+  position:absolute;top:var(--top);left:var(--left);right:var(--right);
+  display:flex;align-items:center;justify-content:space-between;gap:14px;pointer-events:none;
   --ink:#282632;--accent:#d34430;--halo:#fffaf2cd;
   color:var(--ink);user-select:none;-webkit-user-select:none
 }
@@ -56,49 +58,30 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
   stroke-linejoin:round;stroke-linecap:round;overflow:visible;pointer-events:none
 }
 #tools button{
-  appearance:none;position:relative;padding:0;cursor:pointer;background:none;
+  width:44px;height:44px;appearance:none;position:relative;padding:0;cursor:pointer;background:none;
   border:0;color:inherit;touch-action:manipulation
 }
-#tools :is(button:focus-visible,#track:has(:focus-visible)){
+#tools :is(button:focus-visible,a:focus-visible,#track:has(:focus-visible)){
   outline:2px dashed var(--accent);outline-offset:2px;border-radius:6px
 }
-#picker,#slow-physics,#settings{top:var(--top)}
-#tools:not(.dark) :is(#picker,#slow-physics,#settings){filter:drop-shadow(0 0 1.25px var(--halo)) drop-shadow(0 0 3px var(--halo))}
-/* Let the pen reverse over light areas of a dark scene or its comparison.
-   Keep the red selection ring and thumb in normal ink. */
-#tools.dark #picker svg:not(.thumb),#tools.dark #settings,
-#tools.dark #slow-physics[aria-pressed=false]{mix-blend-mode:difference}
-#picker{
-  position:absolute;left:var(--left);width:808px;
-  max-width:calc(100vw - var(--left) - var(--right) - 98px);
-  pointer-events:none
+#tools :is(button,select,input,a){pointer-events:auto}
+#tools:not(.dark)>*{filter:drop-shadow(0 0 1.25px var(--halo)) drop-shadow(0 0 3px var(--halo))}
+/* Reverse the ink over light areas in dark scenes, keeping red accents intact. */
+#tools.dark :is(#scene-menu span,.rail,button,#source){mix-blend-mode:difference}
+#scene-menu{
+  display:flex;align-items:center;gap:5px;position:relative;
+  width:clamp(74px,24vw,112px);height:44px;flex:none
 }
-#picker :is(button,label,input){pointer-events:auto}
-#scenes{display:grid;grid-template-columns:88fr 96fr 109fr 88fr 117fr 81fr 72fr 107fr;column-gap:1%}
-#scenes button{height:44px}
-@media(max-width:910px){
-  #picker{width:432px}
-  #scenes{grid-template-columns:110fr 92fr 103fr 102fr}
-  #scenes button{height:34px}
-  #scenes svg{max-height:30px}
-  #scenes button[data-scene="neon"] svg{width:58%}
-  #scenes button:is([data-scene="cornell"],[data-scene="coffee"],[data-scene="nightroom"]) svg{width:68%}
+#scene-menu span{flex:1;min-width:0}
+#scene-menu span svg{width:100%;max-height:30px}
+#scene-menu span svg:not(.active){display:none}
+#scene-menu>svg{width:13px;color:var(--accent);stroke-width:2}
+#scene-menu select{
+  position:absolute;inset:0;width:100%;height:100%;opacity:0;
+  font-size:16px;cursor:pointer
 }
-#scenes svg{margin:auto;width:80%;transform:rotate(-1.7deg)}
-#scenes button:nth-child(2) svg{transform:rotate(.7deg)}
-#scenes button::after{
-  content:'';position:absolute;inset:0 -3%;opacity:0;
-  background:var(--accent);pointer-events:none;
-  mask:url('./circle.svg') center / 100% 100% no-repeat
-}
-#scenes [aria-pressed=true]::after{opacity:1}
-#scenes button:nth-child(2)::after{transform:rotate(2.5deg)}
-#scenes button:nth-child(3)::after{transform:rotate(-2deg)}
-#compare-tools{max-width:320px;display:flex;align-items:center;gap:6%;padding-left:min(3%,14px);margin-top:1px}
-#compare-tools label{width:25%}
-#compare-tools label svg{width:100%;stroke-width:1.58;transform:rotate(-2deg)}
-#picker.linework .reference,#picker:not(.linework) .linework{display:none}
-#track{position:relative;flex:1;height:40px;display:flex;align-items:center}
+#scene-menu:has(:focus-visible)>svg{transform:scale(1.25);stroke-width:3}
+#track{position:relative;width:clamp(60px,21vw,120px);height:44px;display:flex;align-items:center}
 #track .rail{width:100%;height:24px;stroke-width:1.45}
 #track .thumb{
   position:absolute;left:var(--reveal,0%);width:18px;
@@ -110,31 +93,18 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 }
 #reveal::-webkit-slider-thumb{appearance:none;width:20px;height:40px}
 #reveal::-moz-range-thumb{width:20px;height:40px;border:none}
-#reset-view,#turnaround{width:40px;height:40px}
-#turnaround{margin-right:-6%}
-#turnaround svg{width:28px;margin:auto}
-#tools :is(#turnaround,#slow-physics)[aria-pressed=true]{color:var(--accent)}
+#actions{display:flex;gap:2px}
+#source{
+  position:fixed;right:var(--right);bottom:calc(env(safe-area-inset-bottom) + clamp(9px,2.1vh,24px));
+  display:grid;place-items:center;width:44px;height:44px;color:inherit
+}
+#source svg{width:26px}
 #reset-view svg{width:25px;margin:auto}
-#tools :is(#settings,#slow-physics){position:fixed;width:44px;height:44px;right:var(--right)}
-#tools #slow-physics{right:calc(var(--right) + 46px)}
-#slow-physics svg{width:28px;margin:auto}
 #settings svg{width:29px;margin:auto}
 #settings[aria-expanded=false] .close,#settings[aria-expanded=true] .sliders{display:none}
 @media(hover:hover){
-  #tools button:not(#slow-physics):hover{color:var(--accent)}
-  #slow-physics:hover svg{transform:scale(1.08)}
+  #tools :is(button,a):hover{color:var(--accent)}
   #track:hover .thumb{transform:translateX(-50%) scale(1.13)}
-}
-@media(max-width:440px){
-  #scenes svg{width:90%}
-}
-@media(max-width:365px){
-  #compare-tools{gap:5%}
-  #reset-view,#turnaround{width:34px}
-  #turnaround{margin-right:-5%}
-}
-@media(orientation:landscape) and (max-width:910px){
-  #picker{width:clamp(325px,52vw,440px)}
 }
 body .lil-gui.root.autoPlace{
   --panel-top:calc(var(--top) + 50px);
@@ -147,9 +117,7 @@ body .lil-gui.root.autoPlace{
 }
 body .lil-gui.root>.title{display:none}
 body .lil-gui.root>.children{min-height:0;overscroll-behavior:contain}
-@media(max-width:660px){
-  body .lil-gui.root.autoPlace{--panel-top:calc(var(--top) + 110px)}
-}
+
 
 /* The capture frame stays aligned at every point in a wipe, even if the
    recording monitor is wider or taller than the drawing. */

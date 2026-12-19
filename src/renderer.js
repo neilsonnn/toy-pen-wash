@@ -1,3 +1,4 @@
+import {mobile} from './mobile.js'
 import { createCutFrames,clipMode } from './cut-frames.js'
 import cut from './cut.wgsl?raw'
 import { brushRecipe } from './brushes.js'
@@ -284,15 +285,19 @@ export async function makeRenderer(canvas,onLoss) {
   let painting,marks,relief,reliefView,flow,flowView,depth,colorView,inkView,zView,paperColor,frameId=0
 
   let penSamples,penDepth,fillSamples,fills,fillView,inkPass,inkSurface
-  let output=[1,1],overscan=1,cube=false
+  let output=[1,1],overscan=1,cube=false,compactStreet=false
   function resize(w,h){
     const dpr=Math.min(Math.max(window.devicePixelRatio,1.52),2.5,2280/w,3328/h)
     output=[Math.max(2,Math.round(w*dpr)),Math.max(2,Math.round(h*dpr))]
     allocate()
   }
   function allocate(){
-    const ratio=Math.min(overscan,3328/Math.max(...output))
-    const tile=Math.min(1108,Math.ceil(Math.max(...output)*.55))
+    // Keep the full lens field of view but cap the offscreen wash and
+    // multisampled ink buffers on touch devices for the two street scenes.
+    const ratio=compactStreet
+      ?Math.min(overscan,1.25,1792/Math.max(...output))
+      :Math.min(overscan,3328/Math.max(...output))
+    const tile=Math.min(compactStreet?640:1108,Math.ceil(Math.max(...output)*.55))
     const width=cube?3*tile:Math.ceil(output[0]*ratio)
     const height=cube?2*tile:Math.ceil(output[1]*ratio)
     if(width===painting?.width&&height===painting.height)return
@@ -360,6 +365,7 @@ export async function makeRenderer(canvas,onLoss) {
       frame.set([settings.sourceSize,settings.power,settings.bounce,0],336)
     }
     const lens=lensParameters(settings)
+    compactStreet=mobile&&(study.id==='hillside'||study.id==='neon')
     cube=!!lens.cube
     overscan=lens.overscan
     allocate()

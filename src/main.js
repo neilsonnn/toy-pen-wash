@@ -32,7 +32,7 @@ if(query.has('cards')){
   if(Object.hasOwn(rhythms,rhythm))playback.animationRhythm=rhythm
 }
 const aspectOf=study=>study.aspect??1456/816
-let referenceAspect,recording,reel=false
+let referenceHeight,referenceAspect,recording,reel=false
 const frame=$('#frame'),art=$('#art'), compare=$('#comparison'), original=$('#original')
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
 const closeSeconds=.29,openSeconds=.31
@@ -56,11 +56,6 @@ const ui={
   get portrait(){return portrait},
   set portrait(active){frameView(views.active,active)},
   get canTurn(){return views.list.length>0},
-  get turning(){return !!turnaround},
-  toggleSlowPhysics(){
-    settings.cardOrbit=!settings.cardOrbit
-    change()
-  },
   toggleTurnaround(){
     if(!ui.canTurn)return
     turnaround=turnaround?null:makeTurnaround(orbit)
@@ -145,6 +140,14 @@ function resetCamera(){
   frameView(0)
 }
 
+// A pinch changes the lens around the center of the drawing. Scale
+// the comparison page with it and leave the wipe in screen coordinates.
+function fitReference(zoom){
+  const height=referenceHeight*zoom
+  compare.style.setProperty('--page-width',current.ref?height*referenceAspect+'px':'100%')
+  compare.style.setProperty('--page-height',current.ref?height+'px':'100%')
+}
+
 function project(native=false){
   const {width,height}=art.getBoundingClientRect()
   if(!width||!height)return
@@ -173,8 +176,8 @@ function project(native=false){
   camera.updateProjectionMatrix()
   if(native)return
   settings.penScale=1/scale
-  compare.style.setProperty('--page-width',current.ref?pageHeight*referenceAspect+'px':'100%')
-  compare.style.setProperty('--page-height',current.ref?pageHeight+'px':'100%')
+  referenceHeight=pageHeight
+  fitReference(camera.zoom)
   // Keep the lens's unit radius pinned to the original corners, including
   // when they fall well inside a phone or ultrawide display.
   settings.fittedExtentSq=framed?
@@ -570,6 +573,7 @@ function animate(now){
       scene.camera.copy(scene.inputCamera,false)
       const projection=scene.camera.projectionMatrix.elements
       settings.sensorDiagonal=Math.hypot(1/projection[0],1/projection[5])
+      if(settings.lensZoom!==scene.camera.zoom)fitReference(scene.camera.zoom)
       settings.lensZoom=scene.camera.zoom
       const crop=settings.streetLens?Math.max(1,settings.lensZoom):1
       settings.lensExtentSq=(settings.fittedExtentSq??1)/(crop*crop)

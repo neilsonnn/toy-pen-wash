@@ -1,3 +1,4 @@
+import {mobile} from './mobile.js'
 import * as T from 'three'
 import {planting} from './hillside-trees.js'
 import {batchHardware} from './drawing-kit.js'
@@ -24,6 +25,7 @@ export default function createHillside(){
   camera.lookAt(target)
   scene.add(new T.Mesh(new T.SphereGeometry(4050,48,32),paint('#5284bd',{region:'light',spec:0,ink:false})))
   const root=group(scene)
+  root.userData.compactStrokes=mobile
   street(root)
   const left=retaining(root,-1)
   const right=retaining(root,1)

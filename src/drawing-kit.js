@@ -8,6 +8,7 @@ export const pen=ink('#251f2a')
 const material=m=>m?.isMaterial?m:paint(m)
 function put(parent,obj,x,y,z){
   obj.position.set(x,y,z)
+  if(parent.userData.compactStrokes)obj.userData.compactStrokes=true
   parent.add(obj)
   return obj
 }
@@ -42,22 +43,24 @@ export function ring(parent,mat,x,y,z,r,tube,segments=40){
 
 // Sweep angular leads, curled cords and finer nib marks along their actual
 // paths. Parallel transport keeps the cross-section steady around bends.
-function sweep(points,radius,smooth,mat,stroke){
+function sweep(points,radius,smooth,mat,stroke,compact){
+  // Preserve the authored bends. Use fewer intermediate rings and
+  // fewer faces around each narrow stroke on touch-screen streets.
   let path=points.map(p=>p.isVector3?p.clone():new T.Vector3(...p))
   path=path.filter((p,i)=>!i||p.distanceToSquared(path[i-1])>1e-9)
   if(path.length<2)throw Error('A swept path needs two distinct points')
   if(smooth&&path.length>2){
     const curve=new T.CatmullRomCurve3(path)
-    path=curve.getPoints(Math.max(4*path.length,Math.ceil(curve.getLength()/5)))
+    path=curve.getPoints(Math.max((compact?2:4)*path.length,Math.ceil(curve.getLength()/(compact?12:5))))
   }else if(stroke){
     const subdivided=[path[0]]
     for(let i=1;i<path.length;i++){
-      const a=path[i-1],b=path[i],n=Math.ceil(a.distanceTo(b)/8)
+      const a=path[i-1],b=path[i],n=Math.ceil(a.distanceTo(b)/(compact?20:8))
       for(let k=1;k<=n;k++)subdivided.push(a.clone().lerp(b,k/n))
     }
     path=subdivided
   }
-  const sides=stroke?5:radius>1?10:6
+  const sides=compact ? (stroke?4:radius>1?6:4) : (stroke?5:radius>1?10:6)
   const v=[],indices=[],tangent=new T.Vector3(),across=new T.Vector3(),n=new T.Vector3(0,0,1)
   const normal=new T.Vector3(),previous=new T.Vector3()
   const rotation=new T.Quaternion()
@@ -87,10 +90,10 @@ function sweep(points,radius,smooth,mat,stroke){
   return stroke?markStroke(g,mat,sides):g
 }
 export function wire(parent,mat,points,radius=.6,smooth=false){
-  return mesh(parent,mat,sweep(points,radius,smooth,material(mat),false))
+  return mesh(parent,mat,sweep(points,radius,smooth,material(mat),false,parent.userData.compactStrokes))
 }
 export function line(parent,points,radius=.45,mat=pen,smooth=false){
-  return mesh(parent,mat,sweep(points,radius,smooth,material(mat),true))
+  return mesh(parent,mat,sweep(points,radius,smooth,material(mat),true,parent.userData.compactStrokes))
 }
 
 // A partial stroke lifts away from the lip of a dial at both ends.

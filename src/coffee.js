@@ -22,8 +22,6 @@ const partsByPivot=Object.values(Object.groupBy(models,m=>m.name==='Saucer'?'sau
 const fills={Espresso:'coffee',Water:'water',Brew:'pot'}
 
 export function createCoffee(){
-  // Choose once per scene, independent of viewport size and orientation.
-  const simpleGlass=globalThis.matchMedia?.('(pointer: coarse)')?.matches??false
   const scene=new T.Scene()
   const camera=new T.OrthographicCamera(-728,728,408,-408,1,18000)
   const target=new T.Vector3()
@@ -85,13 +83,13 @@ export function createCoffee(){
     }
     return retreat
   }
-  return {scene,camera,target,fitTable,maxPolarAngle:1.44,interaction,ready,simpleGlass,
-    optics:device=>createOptics(device,roots,vessels,spills,simpleGlass)}
+  return {scene,camera,target,fitTable,maxPolarAngle:1.44,interaction,ready,
+    optics:device=>createOptics(device,roots,vessels,spills)}
 }
 
 // The secondary paths are independent of the ink clock. Reproject only
 // when the view changes, and retain the light field through camera moves.
-function createOptics(device,roots,vessels,spills,simpleGlass){
+function createOptics(device,roots,vessels,spills){
   // Retain mesh-local geometry for rasterization and a separate world
   // copy for ray queries. Only moving assemblies need their bounds refit.
   const assemblies=roots.map(root=>root.children.map(({geometry:g,userData})=>{
@@ -119,7 +117,7 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
   const uniform=device.createBuffer({size:params.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const shared=[storage(nodes),storage(triangles),{buffer:uniform}]
   const counts=`
-    override simpleGlass:bool=${simpleGlass};
+    override simpleGlass:bool=false;
     const cardCount=${roots.length}u;
     const potSamples=${potSamples}u;
     const cupSamples=${cupSamples}u;
@@ -185,7 +183,7 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
   }
   const world=new T.Matrix4(),eye=new T.Vector3()
   function render(encoder,camera,frame,settings,cards){
-    const scale=simpleGlass?1:settings.opticalScale
+    const scale=settings.opticalScale
     const width=Math.ceil(frame[32]*scale),height=Math.ceil(frame[33]*scale)
     const changed=image?.width!==width||image?.height!==height
     if(changed){
@@ -194,7 +192,7 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
       view=image.createView()
       guide=null // The ink pass also binds this view, even at fixed screen size.
     }
-    const lightWidth=simpleGlass?768:settings.lightWidth
+    const lightWidth=settings.lightWidth
     const lightChanged=lightMap?.width!==lightWidth
     if(lightChanged)resizeLight(lightWidth)
     if(changed||lightChanged)groups=cloth.sheets.map(sheet=>bind(expose,[...shared,null,null,light,sample,view,sheet]))
@@ -219,7 +217,7 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
     params.set(cup.fluid.rimRadii,matrices+32+potSamples)
     params.set(frame.subarray(60,63))
     params[3]=settings.ior
-    const caustics=!simpleGlass&&settings.refraction?settings.caustics:0
+    const caustics=settings.refraction?settings.caustics:0
     params.set([...frame.subarray(64,67),settings.cast,settings.reflections?settings.reflection:0,
       caustics,settings.environment.spec,0],4)
     // World-space origin and axes of the orthographic sensor.
@@ -255,5 +253,5 @@ function createOptics(device,roots,vessels,spills,simpleGlass){
     run(encoder,expose,groups[cloth.index],width,height)
     return view
   }
-  return {render,ink,dropOffset:simpleGlass?0:8}
+  return {render,ink,dropOffset:8}
 }
