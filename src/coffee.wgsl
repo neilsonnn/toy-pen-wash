@@ -563,13 +563,13 @@ fn expose(@builtin(global_invocation_id) id:vec3u){
   var p=origin;
   var d=camera.forward;
   var h=Hit(limit,vec3f(0.),0u);
-  let empty=Hit(24000.,vec3f(0.),0u);
+  let empty=Hit(1e7,vec3f(0.),0u);
   var layers=ClearLayers(empty,empty);
   if(camera.holding>0.){
     // Keep held silhouettes in front of the live table (see mesh.wgsl).
     // Resolve depth between the assemblies in camera space. From
     // the first hit onward, reflection and refraction stay in the drawing.
-    h.t=24000.;
+    h.t=empty.t;
     let offset=uv.x*camera.heldRight-uv.y*camera.heldUp;
     var start=0u;
     for(var i=0u;i<cardCount;i++){

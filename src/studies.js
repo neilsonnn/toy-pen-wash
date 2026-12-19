@@ -43,7 +43,7 @@ export const studies=[
   {id:'coffee',title:'Coffee',ref:new URL('../reference/coffee.jpg',import.meta.url).href,
     scale:.00145,load:()=>import('./coffee.js').then(m=>({create:m.createCoffee})),paper:'#fbf9f3',
     environment:light(-80,35,'#becbe8','#ffffff',1,1),
-    style:{cast:.9,ior:1.51,refraction:false,reflections:false,reflection:1,caustics:1,
+    style:{cast:.9,ior:1.51,refraction:true,reflections:true,reflection:1,caustics:1,
       opticalScale:2/3,porcelainSamples:0,lightWidth:768,nib:.88,density:.77,inkTint:.91,grain:.93,wet:.6,
       paperPickup:.65,rough:1.1,scrawl:1.45,warp:0,breaks:.25,bleed:.65,underwash:.68,registration:.48}},
   {id:'tapedeck',title:'Tapedeck',ref:new URL('../reference/tapedeck.jpg',import.meta.url).href,

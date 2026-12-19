@@ -3,6 +3,7 @@ import {paint} from './paint.js'
 import {createCupPhysics} from './cup-physics.js'
 import {createCoffeeFluid} from './coffee-fluid.js'
 import {createSpills} from './spills.js'
+import {lensParameters} from './lens.js'
 import {markDelayed} from './orbit-cards.js'
 import models from './coffee-model.json' with {type:'json'}
 import {buildBVH} from './coffee-bvh.js'
@@ -57,7 +58,7 @@ export function createCoffee(){
     scene.add(root)
     return root
   })
-  const table=new T.Mesh(new T.PlaneGeometry(30000,30000).rotateX(-Math.PI/2),
+  const table=new T.Mesh(new T.PlaneGeometry(120000,120000).rotateX(-Math.PI/2),
     paint(colors.table,{region:'set'}))
   table.name='Table'
   scene.add(table)
@@ -67,7 +68,24 @@ export function createCoffee(){
     reset(){this.physics?.reset();spills.reset()}
   }
   const ready=createCupPhysics(vessels,spills.step).then(physics=>{interaction.physics=physics})
-  return {scene,camera,target,maxPolarAngle:1.44,interaction,ready,simpleGlass,
+  // At grazing angles the bottom of the orthographic sensor can pass
+  // through the cloth. Retreat along the viewing axis without moving
+  // the orbit pivot or changing the apparent size of the still life.
+  const back=new T.Vector3()
+  function fitTable(view,settings){
+    back.set(0,0,1).applyQuaternion(view.quaternion)
+    const halfHeight=lensParameters(settings).overscan/view.projectionMatrix.elements[5]
+    const rise=halfHeight*Math.hypot(back.x,back.z)
+    const retreat=Math.max(0,(rise-view.position.y)/back.y+view.near+32)
+    view.position.addScaledVector(back,retreat)
+    const far=(view.position.y+rise)/back.y+64
+    if(far>view.far){
+      view.far=far
+      view.updateProjectionMatrix()
+    }
+    return retreat
+  }
+  return {scene,camera,target,fitTable,maxPolarAngle:1.44,interaction,ready,simpleGlass,
     optics:device=>createOptics(device,roots,vessels,spills,simpleGlass)}
 }
 

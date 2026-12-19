@@ -569,8 +569,9 @@ function animate(now){
       settings.lensZoom=scene.camera.zoom
       const crop=settings.streetLens?Math.max(1,settings.lensZoom):1
       settings.lensExtentSq=(settings.fittedExtentSq??1)/(crop*crop)
+      const retreat=scene.fitTable?.(scene.camera,settings)??0
       scene.camera.updateMatrixWorld(true)
-      scene.cameraDistance=orbit.getDistance()
+      scene.cameraDistance=orbit.getDistance()+retreat
     }
     // The reel hand follows the same held transform as its solid.
     if(reel&&scene.lab?.physics){

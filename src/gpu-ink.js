@@ -94,8 +94,11 @@ fn contourField(@builtin(position) here: vec4f) -> @location(0) vec4f {
   let r = guide(p + vec2i( 1, 0));
   let t = guide(p + vec2i( 0,-1));
   let b = guide(p + vec2i( 0, 1));
-  let x = axisResponse(l, c, r, px);
-  let y = axisResponse(t, c, b, px);
+  // A clamped neighbour repeats the center depth. On a steep surface
+  // this fakes a jump, so only test axes with two real neighbours.
+  let last=vec2i(pen.dimensions)-1;
+  let x=select(0.,axisResponse(l,c,r,px),p.x>0 && p.x<last.x);
+  let y=select(0.,axisResponse(t,c,b,px),p.y>0 && p.y<last.y);
   let confidence = max(x,y);
   if (confidence < 0.001) { return vec4f(0.,.5,.5,alpha); }
   // A Sobel direction on the depth guide, independent of lighting

@@ -110,7 +110,7 @@ fn packGuide(uv:vec2f) -> vec4f {
   // Depth is affine within each triangle. Interpolate across one pigment
   // where the four taps agree in depth, never through an occlusion.
   let p=vec2i(clamp(floor(q-.5),vec2f(0.),res-2.));
-  let r=fract(q-.5);
+  let r=saturate(q-.5-vec2f(p));
   let d0=textureLoad(zMap,at,0);
   let a=textureLoad(zMap,p,0);
   let b=textureLoad(zMap,p+vec2i(1,0),0);
