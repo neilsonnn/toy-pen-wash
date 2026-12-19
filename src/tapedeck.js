@@ -161,7 +161,7 @@ export function createTapedeck(){
   // Hold only the machinery on threes. Slow physics already samples
   // the incoming time when a pose rhythm is explicitly enabled.
   function update(seconds,dt,settings){
-    const time=settings?.globalSync||settings?.cardOrbit?seconds:exposureAt(seconds,'threes').time
+    const time=settings?.cardOrbit?seconds:exposureAt(seconds,'threes').time
     const distance=tau*takeup[2]*time/8
     feed(distance)
     wind(distance)

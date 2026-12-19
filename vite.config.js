@@ -12,7 +12,11 @@ function walkConfig({command,mode,isPreview}){
   const pack=resolve(root,'../gasp-ts/dist/mannequin/embedded-assets.js')
   const enabled=command==='serve'&&!isPreview&&loadEnv(mode,root,'PEN_WASH_').PEN_WASH_WALK==='1'
     &&existsSync(resolve(source,'character-controller.ts'))&&existsSync(pack)
-  if(!enabled)return {define:{'import.meta.env.WALK_ENABLED':'false'}}
+  if(!enabled)return {
+    define:{'import.meta.env.WALK_ENABLED':'false'},
+    // Vite scans lazy imports before replacing the dev-only flag.
+    optimizeDeps:{exclude:['@gasp']}
+  }
   return {
     define:{'import.meta.env.WALK_ENABLED':'true'},
     resolve:{

@@ -421,12 +421,12 @@ export async function makeRenderer(canvas,onLoss) {
     frame[366]=lab&&!wire?settings.leftCut:0
     frame[367]=wire||rawClay?0:settings.redrawOffset*settings.penScale
     frame[344]=clipping===1||clipping===2 ? (sealCut?2:1) : 0
-    const animatedWash=settings.globalSync||settings.strategy!==0
+    const animatedWash=settings.repaintAll||settings.strategy!==0
     scene.updateMatrixWorld(true)
     camera.updateMatrixWorld(true)
     // With a sampled camera every object already shares the same view.
     // Only continuous camera motion needs per-object reprojection.
-    const delayed=!settings.globalSync&&settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera
+    const delayed=settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera
     cards.begin(camera,redraw,settings.cardLock)
     cards.projection.toArray(frame,368)
     camera.matrixWorldInverse.toArray(frame,0)
@@ -453,7 +453,7 @@ export async function makeRenderer(canvas,onLoss) {
       // Track the last moving exposure even while inspecting topology.
       // A solid may come to rest before the paint is shown again.
       if(animatedWash&&(kind===0||kind===5)){
-        const stamp=!settings.globalSync&&settings.repaintMotion&&settings.washRedraw
+        const stamp=!settings.repaintAll&&settings.repaintMotion&&settings.washRedraw
           ?sampleMotion(o,timing.motion,frame[39],true,timing.base):timing.base
         if(!wire){
           deposits.set(o,stamp)

@@ -28,9 +28,10 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   if(views.list.length)gui.add(ui,'view',choices(['Reference',...views.list.map(([name,,aim])=>aim?name:'Model · '+name)])).name('View')
   const cast=study.id==='smoker'&&add(gui,'supportingPortraits','Side portraits')
   gui.add(ui,'playing').name('Play')
-  add(gui,'globalSync','Global sync',{Off:0,'2 fps':2,'3 fps':3,'4 fps':4,'6 fps':6,'12 fps':12,'24 fps':24})
+  gui.add(settings,'repaintAll').name('Repaint all').onChange(ui.repaint)
+  const rate=gui.add(settings,'repaintRate',{'12 fps':12,'24 fps':24,VSync:'vsync'}).name('Repaint rate').onChange(ui.repaint)
   const cards=settings.cardOrbit!=null
-  const slow=cards&&add(gui,'cardOrbit','Slow physics')
+  if(cards)add(gui,'cardOrbit','Slow physics')
   const rotationOnly=settings.rotationOnly!=null&&add(gui,'rotationOnly','Rotation only')
   const rhythms={'On twos':'twos','On threes':'threes','On fours':'fours','Stutter · 2 2 5 3':'stutter'}
   const poses=cards&&add(gui,'animationRhythm','Poses',rhythms)
@@ -113,7 +114,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const timing=folder('Animation')
   const reink=add(timing,'cameraReink','Camera reink',{Off:0,...rhythms})
   const rewash=add(timing,'cameraRewash','Camera rewash',{Off:0,...rhythms})
-  const cameraHold=add(timing,'holdCamera','Hold whole camera')
+  add(timing,'holdCamera','Hold whole camera')
   const objectHold=cards&&add(timing,'holdObjects','Hold object views')
   const lock=cards&&add(timing,'cardLock','Lock position')
   const intervals={Off:0,'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,'6 frames':6,'8 frames':8,'12 frames':12,'24 frames':24}
@@ -234,17 +235,16 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     porcelain?.enable(settings.reflections&&settings.reflection>0)
     ior?.enable(settings.refraction)
     caustics?.enable(settings.refraction)
-    if(rotationOnly)rotationOnly.enable(!settings.globalSync&&settings.cardOrbit)
+    if(rotationOnly)rotationOnly.enable(settings.cardOrbit)
     if(cards){
       poses.show(settings.cardOrbit||settings.holdCamera)
       objectHold.show(settings.cardOrbit&&!settings.holdCamera)
       lock.show(settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera)
     }
     for(const control of parts)control.show(!settings.cardOrbit)
-    for(const control of [slow,poses,cameraHold,objectHold,lock,reink,rewash,wash,line,...parts]){
-      if(control)control.enable(!settings.globalSync)
-    }
-    motion.show(!settings.globalSync&&settings.washRedraw>(settings.motionFrames??2))
+    rate.show(settings.repaintAll)
+    for(const control of [reink,rewash,wash,line])control.enable(!settings.repaintAll)
+    motion.show(!settings.repaintAll&&settings.washRedraw>(settings.motionFrames??2))
     if(portrait)portrait.enable(views.solo)
     bands.show(settings.brush==='filbert')
     bristles.show(settings.brush==='filbert')

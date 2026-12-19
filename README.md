@@ -118,7 +118,7 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 
 ## Watercolor and motion
 
-**Settings → Global sync** sets a single rate for camera movement, poses, physics display, pen strokes and watercolor. Choose 2, 3, 4, 6, 12 or 24 fps. Physics keeps its smaller simulation steps. **Off** restores the independent timings below.
+Enable **Settings → Repaint all** to refresh the ink and watercolor together. Choose **12 fps**, **24 fps** (default) or **VSync** (every browser animation frame during playback). Camera orbit, object transforms, pose holds and physics keep their usual timing. Turn it off to restore independent line and wash timing.
 
 In **Settings → Animation**, **Line redraw** defaults to every 4 frames and **Wash redraw** defaults to **Off**. At 24 fps that gives six new line drawings per second while the wash holds. **Watercolor → Paper on mesh** anchors the paper grain to painted surfaces by default. Each dropdown has an **Off** option to stop its timer. **Camera reink** defaults to **On fours** and **Camera rewash** defaults to **Off**. Each can refresh its layer when the view changes, even with the corresponding timed redraw off.
 

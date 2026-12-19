@@ -5,7 +5,7 @@ import { Vector2 } from 'three'
 import { studies,initial,loadStudy,paperDefaults } from './studies.js'
 import { makeRenderer } from './renderer.js'
 import { timelineFps } from './wash-cycle.js'
-import { advancePhysics, createFrameClock, createPlayback, defaultPlayback, rhythms } from './character-time.js'
+import { advancePhysics, createPlayback, defaultPlayback, rhythms } from './character-time.js'
 import { makeRecording,reelFrame,reelScenes,reelCutTime } from './recording.js'
 import { makeViews,makeTurnaround } from './views.js'
 import { makeStudio } from './studio.js'
@@ -42,7 +42,7 @@ let renderer,current,settings,scene,orbit,refresh,views,gui,picker
 let turnaround,disconnect,selection=0
 let dirty=true,playing=true,lifting=false,portrait=false,failed=false
 let cameraMoved=false,seeking=false,viewTime=0
-const clock=createFrameClock()
+let previous=0,paintDirty=false
 let disposeZoom,grab,reelGrab,notes,step=0,time=0,split=50
 
 // Commands shared by lil-gui and keyboard shortcuts. Model, lens and paint
@@ -50,8 +50,9 @@ let disposeZoom,grab,reelGrab,notes,step=0,time=0,split=50
 const ui={
   get scene(){return current.id},
   set scene(id){selectStudy(id).catch(fail)},
+  repaint(){paintDirty=true;refresh()},
   get playing(){return playing},
-  set playing(active){playing=active;clock.reset()},
+  set playing(active){playing=active;previous=0},
   get view(){return views.active},
   set view(i){frameView(i)},
   get portrait(){return portrait},
@@ -397,10 +398,9 @@ function resetBodies(){
   dirty=true
 }
 function stepFrame(delta){
-  const fps=settings.globalSync||timelineFps
-  if(scene?.lab||scene?.interaction)step=delta>0?1/fps:0
+  if(scene?.lab||scene?.interaction)step=delta>0?1/timelineFps:0
   if(playing)togglePlay()
-  time=Math.max(0,Math.round(time*fps)+delta)/fps
+  time=Math.max(0,Math.round(time*timelineFps)+delta)/timelineFps
   seeking=true
 }
 art.addEventListener('dblclick',()=>{if(!lifting)resetCamera()})
@@ -536,7 +536,7 @@ function advanceWipe(elapsed){
       const study=incoming
       incoming=null
       switchStudy(study)
-      clock.reset()
+      previous=0
     }else wipeProgress=Math.min(1,wipeProgress+elapsed/closeSeconds)
   }else wipeProgress=Math.max(0,wipeProgress-elapsed/openSeconds)
   // Leave a brief beat of ink on paper. Reverse the sequence to draw
@@ -552,8 +552,8 @@ function advanceWipe(elapsed){
 }
 function animate(now){
   if(failed)return
-  const elapsed=clock.tick(now,settings.globalSync)
-  if(elapsed==null){requestAnimationFrame(animate);return}
+  const elapsed=previous?Math.min((now-previous)/1000,.1):0
+  previous=now
   if(!lifting)turnaround?.(elapsed)
   if(playing)scene.tick?.(elapsed,settings)
   if(playing&&!(reel&&scene.lab&&!scene.lab.physics))time+=elapsed
@@ -565,7 +565,7 @@ function animate(now){
   const wiping=wasWiping||cut>0
   if(!reel&&reelGrab)endGrabTrack()
   const held=!reel&&(scene.interaction??scene.lab)?.physics?.held
-  if(playing||dirty||held||cameraMoved||seeking||scene.clock.pending||wiping){
+  if(playing||dirty||paintDirty||held||cameraMoved||seeking||scene.clock.pending||wiping){
     let poseTime=scene.loopSeconds ? time%scene.loopSeconds : time
     if(reel){
       const shot=reelFrame(time)
@@ -610,10 +610,11 @@ function animate(now){
     }
     step=0
     const zoom=scene.camera.zoom*(scene.camera.isPerspectiveCamera?current.homeDistance/scene.cameraDistance:1)
-    if(drawing.present||presentPhysics)renderer.render(scene,drawing,settings,views.solo,zoom,cut)
+    if(paintDirty||drawing.present||presentPhysics)renderer.render(scene,drawing,settings,views.solo,zoom,cut)
     else if(wiping)renderer.wipe(cut)
     grab?.draw()
     notes?.draw()
+    paintDirty=false
     dirty=false
     cameraMoved=false
     seeking=false
@@ -673,7 +674,7 @@ async function start(){
     }
   }
   window.addEventListener('hashchange',()=>selectStudy(location.hash.slice(1)).catch(fail))
-  document.addEventListener('visibilitychange',()=>{clock.reset();dirty=true})
+  document.addEventListener('visibilitychange',()=>{previous=0;dirty=true})
   new ResizeObserver(resize).observe(art)
   // Use the same clock for every frame. The first RAF timestamp can
   // precede performance.now() when WebGPU finishes loading mid-frame.

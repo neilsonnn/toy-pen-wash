@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera } from 'three'
-import { advancePhysics,characterTime,createFrameClock,createPlayback,exposureAt } from '../src/character-time.js'
+import { advancePhysics,characterTime,createPlayback,exposureAt } from '../src/character-time.js'
 
 const split={cardOrbit:true,animationRhythm:'threes',cameraReink:'fours',cameraRewash:0,washRedraw:24,inkRedraw:4}
 
@@ -48,45 +48,51 @@ test('stuttering changes drawing durations while the clock keeps time',()=>{
   assert.deepEqual(frames,[0,0,2,2,4,4,4,4,4,9,9,9,12])
 })
 
-for(const rate of [2,3,4,6,12,24])test('Global sync clocks every layer at '+rate+' fps',()=>{
-  for(const hz of [30,60,90,120,144]){
-    const clock=createFrameClock(),playback=createPlayback(),camera=new PerspectiveCamera()
-    const settings={...split,globalSync:rate,holdObjects:true,holdCamera:true,inkRedraw:0,washRedraw:0}
-    let t=0,count=0
-    for(let i=0;i<=hz;i++){
-      const dt=clock.tick(1000*i/hz,rate)
-      if(dt==null)continue
-      t+=dt
-      const frame=playback.sample(t,settings,{camera})
-      assert.equal(frame.time,count/rate)
-      assert.equal(frame.ink,count)
-      assert.equal(frame.wash.base,count)
-      assert.equal(frame.wash.motion,count)
-      assert.equal(frame.view,camera)
-      assert.ok(frame.present&&frame.poseChanged&&frame.publishCamera&&frame.redraw)
-      assert.equal(characterTime(frame.time,settings).eyes,frame.time)
-      count++
+for(const rate of [12,24,'vsync'])test('Repaint all at '+rate+' keeps pose, orbit and physics independent',()=>{
+  for(const hz of [60,90,120,144]){
+    for(const holdCamera of [false,true]){
+      const normal=createPlayback(),paint=createPlayback(),camera=new PerspectiveCamera()
+      const settings={...split,holdCamera,holdObjects:true,rotationOnly:true,inkRedraw:0,washRedraw:0}
+      const repaint={...settings,repaintAll:true,repaintRate:rate}
+      let last,changes=0
+      for(let i=0;i<=hz;i++){
+        camera.position.x=i
+        const opts={camera,moved:i>0}
+        const a=normal.sample(i/hz,settings,opts),b=paint.sample(i/hz,repaint,opts)
+        for(const key of ['time','poseChanged','update','redraw','publishCamera'])assert.equal(b[key],a[key],key)
+        assert.equal(b.view.position.x,a.view.position.x)
+        assert.deepEqual(characterTime(i/hz,repaint),characterTime(i/hz,settings))
+        const steps=[]
+        const rig={physics:{step(...args){steps.push(args)}}}
+        advancePhysics(rig,1/hz,a,settings)
+        advancePhysics(rig,1/hz,b,repaint)
+        assert.deepEqual(steps[1],steps[0])
+        assert.equal(b.ink,b.wash.base)
+        assert.equal(b.wash.motion,b.wash.base)
+        if(b.ink!==last){
+          assert.ok(b.present)
+          changes++
+        }
+        last=b.ink
+      }
+      assert.equal(changes,1+(rate==='vsync'?hz:rate))
+      assert.equal(paint.sample(1,repaint,{camera}).ink,last,'paused paint stays still')
     }
-    assert.equal(count,rate+1) // include the initial frame
-    clock.reset()
-    assert.equal(clock.tick(5000,rate),0)
-    assert.equal(clock.tick(5010,0),.01)
-    assert.ok(!playback.sample(t,settings,{camera}).present)
-    const restored=playback.sample(1/24,{...settings,globalSync:0},{camera,force:true})
-    assert.equal(restored.time,0)
-    assert.equal(restored.ink,0)
-    assert.equal(restored.wash.base,0)
   }
 })
 
-test('low sync rates advance the full physics interval with one visible update',()=>{
-  let elapsed=0,poses=0
-  const rig={physics:{step(dt,publish){
-    assert.ok(dt<=.1)
-    elapsed+=dt
-    if(publish)poses++
-  }}}
-  advancePhysics(rig,.5,{poseChanged:true},{globalSync:2})
-  assert.ok(Math.abs(elapsed-.5)<1e-9)
-  assert.equal(poses,1)
+test('a paint change between held poses does not publish a transform or recapture the orbit',()=>{
+  const clock=createPlayback(),camera=new PerspectiveCamera()
+  const settings={...split,holdObjects:true,inkRedraw:0,washRedraw:0}
+  clock.sample(0,settings,{camera})
+  camera.position.x=10
+  const next=clock.sample(1/24,{...settings,repaintAll:true,repaintRate:24},{camera,moved:true})
+  assert.ok(next.present)
+  assert.ok(!next.update&&!next.redraw&&!next.poseChanged)
+  assert.equal(next.view.position.x,0)
+  assert.equal(next.ink,1)
+  const restored=clock.sample(2/24,settings,{camera})
+  assert.equal(restored.view.position.x,0)
+  assert.equal(restored.ink,0)
+  assert.equal(restored.wash.base,0)
 })

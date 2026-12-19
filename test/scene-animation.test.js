@@ -6,7 +6,7 @@ import {createPlayback} from '../src/character-time.js'
 test('Tapedeck holds machinery on threes while the view follows every frame',async()=>{
   const study=await loadStudy(studies.find(s=>s.id==='tapedeck'))
   const {scene,camera,update}=study.create()
-  const settings=initial(study),clock=createPlayback(),parts=[]
+  const settings={...initial(study),repaintAll:true,repaintRate:24},clock=createPlayback(),parts=[]
   scene.traverse(o=>{if(o.userData.animated)parts.push(o)})
   assert.ok(parts.length)
   let previous
