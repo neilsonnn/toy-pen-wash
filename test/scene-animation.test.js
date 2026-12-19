@@ -22,16 +22,20 @@ test('Tapedeck holds machinery on threes while the view follows every frame',asy
   }
 })
 
-test('Smoker has a single pulsing halo attached to the cigarette',async()=>{
+test('Smoker slowly heats and cools only the ember once per loop',async()=>{
   const study=await loadStudy(studies.find(s=>s.id==='smoker'))
   const {scene,update,loopSeconds}=study.create()
-  const halos=scene.getObjectsByProperty('name','Ember halo')
-  assert.equal(halos.length,1)
-  const [halo]=halos
-  assert.equal(halo.parent.name,'Cigarette')
-  for(const [time,level] of [[0,0],[1.25,1],[3.25,0],[loopSeconds,0]]){
-    update(time,0,initial(study))
-    assert.equal(halo.material.opacity,level)
-    assert.equal(halo.visible,level>0)
+  const settings=initial(study)
+  assert.equal(scene.getObjectByProperty('isSprite',true),undefined)
+  const tip=scene.getObjectByName('Cigarette ember')
+  const heat=time=>{
+    update(time,0,settings)
+    return tip.userData.pigment[0]
   }
+  const cold=heat(0),hot=heat(4)
+  assert.equal(loopSeconds,12)
+  assert.ok(cold<heat(2)&&heat(2)<hot)
+  assert.equal(heat(5.5),hot)
+  assert.ok(hot>heat(7)&&heat(7)>cold)
+  for(const t of [9.5,11,loopSeconds])assert.equal(heat(t),cold)
 })

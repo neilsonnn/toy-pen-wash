@@ -62,5 +62,25 @@ export function createCardView(){
     before.applyMatrix4(projection)
     return shift.set(after.x-scale*before.x,after.y-scale*before.y,dz,scale)
   }
-  return {begin,transform,held,projection}
+  // Map world points on a held drawing into the live room for lighting.
+  // Undo the live projection after the same shift as drawingPoint in mesh.wgsl.
+  // Perspective allows one uniform scale along the rays: pin the pivot depth
+  // without changing the projected silhouette. A locked drawing keeps its depth.
+  function roomTransform(root,out){
+    if(!waiting||held.equals(current.matrixWorldInverse)&&projection.equals(current.projectionMatrix))return out.identity()
+    const shift=transform(root)
+    if(!shift.w)return out.identity()
+    out.set(shift.w,0,0,shift.x,
+            0,shift.w,0,shift.y,
+            0,0,1,0,
+            0,0,0,1)
+      .multiply(projection).premultiply(current.projectionMatrixInverse)
+    if(current.isOrthographicCamera)out.elements[14]+=shift.z
+    else if(!locked){
+      const depth=current.projectionMatrix.elements[5]/(projection.elements[5]*shift.w)
+      out.scale(point.setScalar(depth))
+    }
+    return out.multiply(held).premultiply(current.matrixWorld)
+  }
+  return {begin,transform,roomTransform,held,projection}
 }

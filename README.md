@@ -81,7 +81,7 @@ In Night Room, the [television and window](src/nightroom-light.js) cast overlapp
 
 ### Character models
 
-**Smoker** shares one [tailored model](src/boss.js) across three 48-bone rigs. The central figure appears alone by default. Turn on **Settings → Side portraits** to show all three figures. The reference painting always shows all three. The smoker holds the cigarette at his lips as he blinks and glances sideways. **Look at camera** moves his eyes alone. The cigarette tip brightens and fades with a ring of orange watercolor. **Tailoring & hat** adjusts the jacket, shoulders, crown and brim. **Face & color** changes the facial proportions, eye wash and reflected blue. **Unpainted areas → Jacket cut** moves the sloping paint boundary on the central jacket.
+**Smoker** shares one [tailored model](src/boss.js) across three 48-bone rigs. The central figure appears alone by default. Turn on **Settings → Side portraits** to show all three figures. The reference painting always shows all three. The smoker holds the cigarette at his lips as he blinks and glances sideways. **Look at camera** moves his eyes alone. The ember brightens, holds and fades once every 12 seconds. **Tailoring & hat** adjusts the jacket, shoulders, crown and brim. **Face & color** changes the facial proportions, eye wash and reflected blue. **Unpainted areas → Jacket cut** moves the sloping paint boundary on the central jacket.
 
 ### Cornell box
 
@@ -111,6 +111,8 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 | **Esc** | Release a grabbed solid, leave paint lifting, dismiss comparison, restore hidden controls or close Settings. |
 
 ## Watercolor and motion
+
+**Settings → Global sync** sets a single rate for camera movement, poses, physics display, pen strokes and watercolor. Choose 2, 3, 4, 6, 12 or 24 fps. Physics keeps its smaller simulation steps. **Off** restores the independent timings below.
 
 In **Settings → Animation**, **Line redraw** defaults to every 4 frames and **Wash redraw** defaults to **Off**. At 24 fps that gives six new line drawings per second while the wash holds. **Watercolor → Paper on mesh** anchors the paper grain to painted surfaces by default. Each dropdown has an **Off** option to stop its timer. **Camera reink** defaults to **On fours** and **Camera rewash** defaults to **Off**. Each can refresh its layer when the view changes, even with the corresponding timed redraw off.
 

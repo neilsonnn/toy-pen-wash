@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, OrthographicCamera, PerspectiveCamera, Vector3, Vector4 } from 'three'
+import { Group, Matrix4, OrthographicCamera, PerspectiveCamera, Vector3, Vector4 } from 'three'
 import { createCardView, delayedRoot, markDelayed } from '../src/orbit-cards.js'
 
 test('only marked assemblies hold, and nested props can opt out or use their own pivot',()=>{
@@ -79,6 +79,44 @@ test('a pivot inside the near plane or behind either eye falls back to live geom
       camera.updateMatrixWorld()
       cards.begin(camera,false)
       assert.deepEqual(cards.transform(root).toArray(),[0,0,0,0])
+      assert.ok(cards.roomTransform(root,new Matrix4()).equals(new Matrix4()))
     }
   }
+})
+
+test('Cornell shadow casters match the held drawing through orbit, zoom, lock and redraw',()=>{
+  const cards=createCardView(),camera=new PerspectiveCamera(49.5,16/9,.045,55)
+  const root=markDelayed(new Group())
+  root.position.set(-.867,1.175,-.5)
+  root.rotation.y=-.365
+  root.updateMatrixWorld()
+  const physical=root.matrixWorld.clone()
+  const local=new Vector3(.61,-1.175,.62)
+  const corner=local.clone().applyMatrix4(physical)
+  camera.position.set(0,2.69,7.74)
+  camera.lookAt(0,2,0)
+  camera.updateMatrixWorld()
+  cards.begin(camera,true)
+  const room=new Matrix4()
+  for(const locked of [false,true]){
+    for(const x of [.45,1.3]){
+      camera.position.set(x,2.69+x,7.74-x)
+      camera.lookAt(0,2,0)
+      camera.zoom=1+x*.1
+      camera.updateProjectionMatrix()
+      camera.updateMatrixWorld()
+      cards.begin(camera,false,locked)
+      cards.roomTransform(root,room)
+      const surface=corner.clone().applyMatrix4(room)
+      const drawn=project(cards,camera,corner,cards.transform(root))
+      const shadow=surface.clone().project(camera)
+      close(shadow.setZ(0),drawn.setZ(0))
+      if(!locked)close(root.position.clone().applyMatrix4(room),root.position)
+      // The shadow receiver maps back to its own surface, even mid-hold.
+      close(surface.applyMatrix4(room.clone().multiply(physical).invert()),local)
+      assert.ok(root.matrixWorld.equals(physical))
+    }
+  }
+  cards.begin(camera,true)
+  assert.ok(cards.roomTransform(root,room).equals(new Matrix4()))
 })

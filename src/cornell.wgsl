@@ -1,4 +1,4 @@
-// Project the live rigid solids into the square luminaire. For a box, clip
+// Project the visible solids into the square luminaire. For a box, clip
 // the segment to all three slabs in object space. The sphere uses its chord.
 // This works for airborne objects and arbitrarily rotated stacks too.
 fn lightBlocked(p:vec3f,d:vec3f,h:vec4f)->f32 {
@@ -11,13 +11,16 @@ fn lightBlocked(p:vec3f,d:vec3f,h:vec4f)->f32 {
   let b=(h.xyz-p)*v;
   let near=min(a,b);
   let far=max(a,b);
-  let start=max(.001,max(near.x,max(near.y,near.z)));
+  let start=max(0.,max(near.x,max(near.y,near.z)));
   let end=min(1.,min(far.x,min(far.y,far.z)));
   return smoothstep(-.004,.012,end-start);
 }
 
 fn roomLight(input:Vertex, N:vec3f, V:vec3f, marks:vec4f, region:u32) -> vec4f {
-  let p=input.world;
+  var p=input.world;
+  if(draw.card.w>0.){
+    p=(draw.roomFromWorld*vec4f(p,1.)).xyz;
+  }
   let n=(vec4f(N,0.)*frame.view).xyz;
   let eye=(vec4f(V,0.)*frame.view).xyz;
   let dark=frame.lighting.x>2.5;
@@ -35,12 +38,14 @@ fn roomLight(input:Vertex, N:vec3f, V:vec3f, marks:vec4f, region:u32) -> vec4f {
   // The light samples follow a fixed pattern per occluder. Only the
   // broken paint at the shadow boundary follows the current exposure.
   for(var i=0;i<3;i++){
+    // Skip only the casting solid itself. A distance bias also erases
+    // the shadow on the floor or another solid at the contact edge.
+    if(draw.info.z==frame.bodyIds[i]){continue;}
     let ext=frame.bounds[i];
     let m=frame.inverseBody[i];
     let point=(m*vec4f(p,1.)).xyz;
     let outside=abs(point)-ext.xyz;
-    let dist=select(length(max(outside,vec3f(0.))),length(point)-ext.w,ext.w>0.);
-    if(dist<.009){continue;}
+    let dist=select(length(max(outside,vec3f(0.))),max(0.,length(point)-ext.w),ext.w>0.);
     let toBody=(vec4f(-point,0.)*m).xyz;
     let weight=smoothstep(-.12,.59,dot(n,washDirection(toBody)));
     contact*=1.-weight*(.32*exp(-dist*9.)+.125*exp(-dist*2.6));

@@ -53,6 +53,7 @@ struct Frame {
   penShift: f32,
   heldProjection: mat4x4f,
   stock: vec4f, // mesh paper strength and pigment pickup
+  bodyIds: vec4f, // Cornell geometry IDs in inverseBody order
 }
 struct Draw {
   model: mat4x4f,
@@ -81,6 +82,8 @@ struct Draw {
   view: mat4x4f,
   // Pivot offset in NDC, eye depth change, and image scale (zero for live).
   card: vec4f,
+  // Cornell only. Map the held surface into the room for lighting.
+  roomFromWorld: mat4x4f,
 }
 struct Vertex {
   @builtin(position) pos: vec4f,

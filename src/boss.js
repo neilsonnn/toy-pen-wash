@@ -212,17 +212,15 @@ function pose(root,index,m){
     const bite=V(...bones.Head.userData.lipContact).addScaledVector(axis,-14)
     bones.Head.userData.bite=bite.toArray()
     raise(bones,bones.Head.localToWorld(bite).sub(cigaretteStart))
-    ember=lightCigarette(root,bones.Cigarette)
+    ember=lightCigarette(root)
   }
 
   const follow=makeLookAt({neck:bones.Neck,head:bones.Head,follow:0,
     restNeck:bones.Neck.getWorldQuaternion(Q()),restHead,
     eyes:(x,_y,open)=>eyes(open,Math.tanh(x*3.12))})
   return (time,gaze,direction,eyeTime)=>{
-    if(ember){
-      const t=time%bossCycle
-      ember(beat(t,.25,1.08,1.53,2.98)+beat(t,4.35,5.12,5.41,6.68)+beat(t,8.25,9.31,9.78,11.6))
-    }
+    // One slow draw, a hold and a cooling ember before the next breath.
+    if(ember)ember(beat(time%bossCycle,.5,4,5.5,9.5))
     if(index===2){eyes(0,0);return}
     const t=(eyeTime+index*2.6)%bossCycle
     const open=gaze==='still'?1:blink(t)

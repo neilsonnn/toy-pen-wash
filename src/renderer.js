@@ -244,7 +244,7 @@ export async function makeRenderer(canvas,onLoss) {
   function buffer(size,usage=GPUBufferUsage.UNIFORM){
     return device.createBuffer({size,usage:usage|GPUBufferUsage.COPY_DST})
   }
-  const frame=new Float32Array(388), globals=buffer(frame.byteLength)
+  const frame=new Float32Array(392), globals=buffer(frame.byteLength)
   const fixed=washMap.createView()
   const surfaceBindings=view=>({view,common:bind(0,{buffer:globals},fixed,repeat,view)})
   const staticWash=surfaceBindings(fixed)
@@ -267,7 +267,7 @@ export async function makeRenderer(canvas,onLoss) {
   const softbox=new T.OrthographicCamera(-1650,1650,1400,-1400,10,11800)
   const meshes=new WeakMap(),rigs=new WeakMap(),decals=new WeakMap()
   const alignment=device.limits.minUniformBufferOffsetAlignment
-  const drawBytes=112*4
+  const drawBytes=128*4
   const stride=Math.ceil(drawBytes/alignment)*alignment
   const capacity=2048
   const records=new Float32Array(capacity*stride/4)
@@ -280,6 +280,7 @@ export async function makeRenderer(canvas,onLoss) {
   const matrix=new T.Matrix4(),normal=new T.Matrix4(),localBone=new T.Matrix4()
   const rgb=new T.Color()
   const cards=createCardView()
+  const roomTransforms=new WeakMap()
   const cuts=createCutFrames()
   let lowerEdge,figureEdge
   let painting,marks,relief,reliefView,flow,flowView,depth,colorView,inkView,zView,paperColor,frameId=0
@@ -411,12 +412,12 @@ export async function makeRenderer(canvas,onLoss) {
     frame[366]=lab&&!wire?settings.leftCut:0
     frame[367]=wire||rawClay?0:settings.redrawOffset*settings.penScale
     frame[344]=clipping===1||clipping===2 ? (sealCut?2:1) : 0
-    const animatedWash=settings.strategy!==0
+    const animatedWash=settings.globalSync||settings.strategy!==0
     scene.updateMatrixWorld(true)
     camera.updateMatrixWorld(true)
     // With a sampled camera every object already shares the same view.
     // Only continuous camera motion needs per-object reprojection.
-    const delayed=settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera
+    const delayed=!settings.globalSync&&settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera
     cards.begin(camera,redraw,settings.cardLock)
     cards.projection.toArray(frame,368)
     camera.matrixWorldInverse.toArray(frame,0)
@@ -443,7 +444,7 @@ export async function makeRenderer(canvas,onLoss) {
       // Track the last moving exposure even while inspecting topology.
       // A solid may come to rest before the paint is shown again.
       if(animatedWash&&(kind===0||kind===5)){
-        const stamp=settings.repaintMotion&&settings.washRedraw
+        const stamp=!settings.globalSync&&settings.repaintMotion&&settings.washRedraw
           ?sampleMotion(o,timing.motion,frame[39],true,timing.base):timing.base
         if(!wire){
           deposits.set(o,stamp)
@@ -463,7 +464,16 @@ export async function makeRenderer(canvas,onLoss) {
     const {common,view}=sheetWash
     if(lab){
       for(const [i,{mesh,size,radius}] of lab.parts.entries()){
-        matrix.copy(mesh.matrixWorld).invert().toArray(frame,276+16*i)
+        // Cast and receive shadows from the same apparent pose. Keep the
+        // simulation matrices intact for grabbing and the next drawing.
+        matrix.copy(mesh.matrixWorld)
+        if(delayed&&delayedRoot(mesh)){
+          let room=roomTransforms.get(mesh)
+          if(!room){room=new T.Matrix4();roomTransforms.set(mesh,room)}
+          matrix.premultiply(cards.roomTransform(mesh,room))
+        }
+        matrix.invert().toArray(frame,276+16*i)
+        frame[388+i]=mesh.geometry.id
         frame.set(radius?[0,0,0,radius]:[size[0]/2,size[1]/2,size[2]/2,0],324+4*i)
       }
     }
@@ -552,6 +562,7 @@ export async function makeRenderer(canvas,onLoss) {
         const shift=root?cards.transform(root):null
         if(shift)shift.toArray(records,start+108)
         else records.fill(0,start+108,start+112)
+        if(lab&&shift?.w)roomTransforms.get(root).toArray(records,start+112)
         const view=shift?.w?cards.held:camera.matrixWorldInverse
         view.toArray(records,start+92)
         matrix.multiplyMatrices(view,o.matrixWorld)
