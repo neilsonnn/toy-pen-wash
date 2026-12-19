@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {exposureAt} from './character-time.js'
 import {markDelayed} from './orbit-cards.js'
 import {group,box,cyl,ring,line,arc,screw,paint,ink,batchHardware} from './drawing-kit.js'
 import {buildConsole} from './tapedeck-console.js'
@@ -157,9 +158,10 @@ export function createTapedeck(){
   const wind=reel(transport,takeup,110,.811,true)
   thread(transport)
   batchHardware(rig)
-  // The studio passes a sampled pose time. No independent animation
-  // ticker, so pause, frame stepping and Slow physics stay in lockstep.
-  function update(time){
+  // Hold only the machinery on threes. Slow physics already samples
+  // the incoming time when a pose rhythm is explicitly enabled.
+  function update(seconds,dt,settings){
+    const time=settings?.cardOrbit?seconds:exposureAt(seconds,'threes').time
     const distance=tau*takeup[2]*time/8
     feed(distance)
     wind(distance)

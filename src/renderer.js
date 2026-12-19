@@ -566,7 +566,7 @@ export async function makeRenderer(canvas,onLoss) {
           rgb.copy(m.color).convertLinearToSRGB().toArray(records,start+32)
           // Normal washes attenuate the background. Additive lights
           // supply zero source alpha. Both preserve the contour guide.
-          records[start+35]=m.userData.fresnelWash?2:Number(m.blending===T.NormalBlending)
+          records[start+35]=Number(m.blending===T.NormalBlending)
           let decal=decals.get(m.map)
           if(!decal){
             decal=bind(2,tile(device,m.map).createView(),clamp)

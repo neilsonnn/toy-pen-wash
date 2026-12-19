@@ -116,7 +116,7 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const parts=[]
   if(study.figure&&!notes){
     const holds={'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,Smooth:0}
-    if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='smoker'?'Smoke':'Head & body',holds))
+    if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='smoker'?'Ember':'Head & body',holds))
     parts.push(add(timing,'eyeFrames','Eyes',holds))
   }
   range(timing,'inkVariation','Pen pressure',0,2)

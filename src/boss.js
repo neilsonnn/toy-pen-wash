@@ -6,10 +6,9 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { face,complexion,sleepingComplexion } from './boss-face.js'
 import { layerColors,glazeColor } from './paint.js'
 import { eyeControls } from './portrait-eyes.js'
-import { exhale } from './boss-smoke.js'
 import { hat,fitFedora } from './boss-hat.js'
 import { jacket,limbs,poseCollar } from './boss-body.js'
-import { hand,digitPaths,inHand,cigaretteStart,cigaretteAxis } from './boss-hand.js'
+import { hand,digitPaths,inHand,cigaretteStart,cigaretteAxis,lightCigarette } from './boss-hand.js'
 
 import { replaceFigures,sameMeasurements,fitMeasurements } from './figure-fit.js'
 import { makeLookAt } from './look-at.js'
@@ -207,20 +206,23 @@ function pose(root,index,m){
   const restHead=Q(headAngle,dip,roll)
   orient(bones.Head,restHead)
   fitFedora(bones.Fedora,index)
-  let smoke
+  let ember
   if(middle){
     const axis=cigaretteAxis.clone().normalize().applyQuaternion(restHead.clone().invert())
     const bite=V(...bones.Head.userData.lipContact).addScaledVector(axis,-14)
     bones.Head.userData.bite=bite.toArray()
     raise(bones,bones.Head.localToWorld(bite).sub(cigaretteStart))
-    smoke=exhale(bones.Head,root)
+    ember=lightCigarette(root,bones.Cigarette)
   }
 
   const follow=makeLookAt({neck:bones.Neck,head:bones.Head,follow:0,
     restNeck:bones.Neck.getWorldQuaternion(Q()),restHead,
     eyes:(x,_y,open)=>eyes(open,Math.tanh(x*3.12))})
   return (time,gaze,direction,eyeTime)=>{
-    smoke?.(time)
+    if(ember){
+      const t=time%bossCycle
+      ember(beat(t,.25,1.08,1.53,2.98)+beat(t,4.35,5.12,5.41,6.68)+beat(t,8.25,9.31,9.78,11.6))
+    }
     if(index===2){eyes(0,0);return}
     const t=(eyeTime+index*2.6)%bossCycle
     const open=gaze==='still'?1:blink(t)

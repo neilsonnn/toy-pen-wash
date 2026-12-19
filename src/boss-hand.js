@@ -212,6 +212,38 @@ function finger(w,s,k) {
   }
 }
 
+// A saturated rim of pooled orange inside a softer, uneven wash.
+function emberMap(){
+  const size=96,data=new Uint8Array(size*size*4)
+  for(let i=0;i<size*size;i++){
+    const x=(i%size+.5)*2/size-1,y=(Math.floor(i/size)+.5)*2/size-1
+    const a=Math.atan2(y,x),grain=sin(87*x+13*y)*cos(93*y-7*x)
+    const r=Math.hypot(x,y)*(1+.037*sin(5*a)+.022*sin(12*a)+.018*grain)
+    const rim=bell(r-.59,.065),core=bell(r,.34)
+    const load=.48*bell(r,.64)+.49*rim+.5*core
+    const alpha=sat(load*(.95+.1*grain+.06*sin(7*a)))*(1-T.MathUtils.smoothstep(r,.75,.98))
+    data.set([255,111+129*core-38*rim,9+106*core,255*alpha],4*i)
+  }
+  return new T.DataTexture(data,size,size)
+}
+const emberWash=emberMap()
+
+export function lightCigarette(root,bone){
+  const halo=new T.Sprite(new T.SpriteMaterial({map:emberWash,depthWrite:false}))
+  halo.name='Ember halo'
+  halo.position.copy(cigaretteAxis)
+  bone.add(halo)
+  const tip=root.children.find(o=>o.material===ash)
+  const cold=ash.userData.pigment,hot=[1,.85,.24,cold[3],1,.32,.025]
+  const color=tip.userData.pigment=cold.slice()
+  return heat=>{
+    for(let i=0;i<hot.length;i++)color[i]=mix(cold[i],hot[i],heat)
+    halo.visible=heat>0
+    halo.material.opacity=heat
+    halo.scale.setScalar(42+24*heat)
+  }
+}
+
 function cigarette(w) {
   const {joint,bind,mesh,line}=w
   const start=cigaretteStart,axis=cigaretteAxis

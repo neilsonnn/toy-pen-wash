@@ -124,9 +124,6 @@ export function face(w,m={}){
   const crease=[-8,-130]
   const contact=fp(...crease)
   w.joints.Head.userData.lipContact=contact
-  // The two emitters sit at the inside return of the drawn alar folds.
-  // Sample the fitted surface so the breath follows bridge and jaw edits.
-  w.joints.Head.userData.nostrils=both.map(s=>map(s*.286,-47,1.2))
   w.joint('Lips','Head',...contact)
   const mouthWeight=(x,y,z)=>{
     if(z<124||y> -104||y< -170)return

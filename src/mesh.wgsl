@@ -98,7 +98,8 @@ fn deform(v: MeshVertex,face:u32) -> Vertex {
   var eye=draw.view*world;
   if(draw.params.z>.5) {
     let center=draw.view*draw.model[3];
-    eye=center+vec4f(pos.x*length(draw.model[0].xyz),pos.y*length(draw.model[1].xyz),0.,0.);
+    // Unit sprite corners would magnify the model-space warp with the halo.
+    eye=center+vec4f(v.position.xy*vec2f(length(draw.model[0].xyz),length(draw.model[1].xyz)),0.,0.);
   }
   var clip=drawingPoint(eye);
   if(draw.card.w>0.){
@@ -178,18 +179,10 @@ struct Mark {
   return Mark(vec4f(print.rgb,1.),1.);
 }
 @fragment fn lightSprite(v:Vertex) -> @location(0) vec4f {
-  // A translucent volume carries a thin pigment edge as it turns.
-  // The lookup runs along its length and from grazing angle to centre.
-  let volume=draw.base.w>1.5;
-  var uv=v.uv;
-  if(volume){
-    let eye=select(normalize(v.view),vec3f(0.,0.,1.),frame.blank[1].w>.5);
-    uv.y=abs(dot(normalize(v.N),eye));
-  }
-  let dab=textureSample(decal,decalSampler,uv);
+  let dab=textureSample(decal,decalSampler,v.uv);
   if(cutDistance(v)<0.){discard;}
   let strength=dab.a*draw.params.w;
-  let tint=select(draw.base.rgb,dab.rgb,volume);
+  let tint=draw.base.rgb*dab.rgb;
   return vec4f(tint*strength,select(0.,strength,draw.base.w>.5));
 }
 

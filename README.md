@@ -46,7 +46,7 @@ Tap the handwritten name in the upper left to choose a scene. The comparison sli
 
 ### Tapedeck
 
-The two reels drive the same length of tape at different angular speeds. All deck parts and amplifier needles move continuously by default. Enable **Slow physics** to hold poses. Press **P** to pause, then use **,** and **.** to step through the drawings.
+The two reels drive the same length of tape at different angular speeds. The reels, transport and meter needles animate on threes by default, with eight drawings per second. The camera and object views stay smooth. Press **P** to pause, then use **,** and **.** to step through the drawings.
 
 ### Coffee
 
@@ -81,7 +81,7 @@ In Night Room, the [television and window](src/nightroom-light.js) cast overlapp
 
 ### Character models
 
-**Smoker** shares one [tailored model](src/boss.js) across three 48-bone rigs. The central figure appears alone by default. Turn on **Settings → Side portraits** to show all three figures. The reference painting always shows all three. The smoker holds the cigarette at his lips as he blinks and glances sideways. **Look at camera** moves his eyes alone. Smoke curls continuously from both nostrils in a [36-drawing 3D loop](src/boss-smoke.js). **Tailoring & hat** adjusts the jacket, shoulders, crown and brim. **Face & color** changes the facial proportions, eye wash and reflected blue. **Unpainted areas → Jacket cut** moves the sloping paint boundary on the central jacket.
+**Smoker** shares one [tailored model](src/boss.js) across three 48-bone rigs. The central figure appears alone by default. Turn on **Settings → Side portraits** to show all three figures. The reference painting always shows all three. The smoker holds the cigarette at his lips as he blinks and glances sideways. **Look at camera** moves his eyes alone. The cigarette tip brightens and fades with a ring of orange watercolor. **Tailoring & hat** adjusts the jacket, shoulders, crown and brim. **Face & color** changes the facial proportions, eye wash and reflected blue. **Unpainted areas → Jacket cut** moves the sloping paint boundary on the central jacket.
 
 ### Cornell box
 
@@ -116,13 +116,13 @@ In **Settings → Animation**, **Line redraw** defaults to every 4 frames and **
 
 **Animation → Hold whole camera** is off by default, so orbit, pan and zoom move smoothly. Camera and object holds follow **Poses** independently of the ink and wash rhythms.
 
-**Slow physics** starts in **Rotation only** mode across all scenes. Position and liquid update continuously while rotation follows **Poses**, every three frames by default. Hillside’s foliage and Tapedeck’s reels also follow **Poses**. Turn off **Rotation only** to hold position and liquid on that same beat.
+**Slow physics** starts in **Rotation only** mode across all scenes. Position and liquid update continuously while rotation follows **Poses**, every three frames by default. Hillside’s foliage and Tapedeck’s reels follow **Poses** when **Slow physics** is enabled. Turn off **Rotation only** to hold position and liquid on that same beat.
 
 **Animation → Hold object views** starts on in every scene. With **Slow physics** enabled, marked objects hold their viewing angles between poses while the camera orbits smoothly. Their pivots follow the camera in position and scale. **Animation → Lock position** pins their projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#smoker) and [free orbit](http://127.0.0.1:5327/?cards=0#smoker). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Blue Boss](http://127.0.0.1:5327/?cards=stutter#blue-boss).
 
 **Redraw offset ×** defaults to 6 and changes the shape of the pen strokes. The renderer measures distance along each stroke and adjusts two control points, keeping the ends pinned. Short marks have less freedom to move. Automatic contours bend across the local surface edge and settle at corners. The locations of the pen lifts change with the drawing.
 
-The line and wash timers run independently of **Poses** and **Slow physics**. With **Slow physics** off, **Animation** also offers separate smoke and eye rates on supported characters.
+The line and wash timers run independently of **Poses** and **Slow physics**. With **Slow physics** off, **Animation** also offers separate ember and eye rates on supported characters.
 
 | Mapping | Behavior |
 | --- | --- |
