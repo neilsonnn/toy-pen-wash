@@ -3,7 +3,9 @@ import models from './coffee-model.json' with {type:'json'}
 import {loadRapier} from './rapier.js'
 
 const timestep=1/120,units=500
-const linearDrag=.65,spinDrag=7
+// Free motion uses the Cornell grab spring and release damping.
+const free={drag:.18,spin:.52,heldSpin:8,spring:22,speed:8,gain:.36,limit:1.2}
+const assisted={drag:.65,spin:7,heldSpin:4,spring:32,speed:4.5,gain:.29,limit:.65}
 const vertical=new Vector3(0,1,0),zero=new Vector3()
 const unitScale=new Vector3(1,1,1)
 const shells={
@@ -56,7 +58,7 @@ export async function createCupPhysics(vessels,beforeStep){
     const start=pivot.clone().applyQuaternion(startRotation).add(startPosition).divideScalar(units)
     const body=world.createRigidBody(R.RigidBodyDesc.dynamic()
       .setTranslation(...start).setRotation(startRotation).setCcdEnabled(true).setSleeping(true)
-      .setLinearDamping(linearDrag).setAngularDamping(spinDrag))
+      .setLinearDamping(free.drag).setAngularDamping(free.spin))
     // A cylindrical foot gives a steady contact manifold on the flat
     // cloth. Let separate hulls describe the curved bowl and grip.
     collider(R.ColliderDesc.cylinder(3/units,radius/units).setTranslation(0,3/units,0),body)
@@ -74,15 +76,26 @@ export async function createCupPhysics(vessels,beforeStep){
       rest:0,last:new Vector3(),attitude:new Quaternion()}
   })
 
-  let held=null,selected=null,lag=0,disposed=false
+  let held=null,selected=null,lag=0,disposed=false,motion=free,leverage=0
   const anchor=new Vector3(),target=new Vector3(),point=new Vector3(),force=new Vector3()
   const up=new Vector3(),torque=new Vector3(),rotation=new Quaternion()
   const velocity=new Vector3(),omega=new Vector3(),drawingOrigin=new Vector3()
-  function release(){
-    if(held){
-      held.body.setLinearDamping(linearDrag)
-      held.body.setAngularDamping(spinDrag)
+  function damping(body,grabbed){
+    body.setLinearDamping(grabbed ? .18 : motion.drag)
+    body.setAngularDamping(grabbed ? motion.heldSpin : motion.spin)
+  }
+  function setKeepUpright(enabled){
+    const next=enabled?assisted:free
+    if(disposed||motion===next)return
+    motion=next
+    for(const v of bodies){
+      v.rest=0
+      damping(v.body,v===held)
+      if(enabled)v.body.wakeUp()
     }
+  }
+  function release(){
+    if(held)damping(held.body,false)
     held=selected=null
   }
   function move(p){
@@ -100,20 +113,22 @@ export async function createCupPhysics(vessels,beforeStep){
     // A click lands on the last painted pose, even between substeps.
     held.root.worldToLocal(anchor.copy(hit)).sub(held.pivot).divideScalar(units)
     move(hit)
-    body.setLinearDamping(.18)
-    body.setAngularDamping(4)
+    // Cornell's grab lever is measured from the center of mass. The
+    // coffee meshes use the foot of each vessel as their local origin.
+    const {x,y,z}=body.principalInertia()
+    const armSq=anchor.distanceToSquared(body.localCom())
+    leverage=Math.min(.4,1.6*Math.min(x,y,z)/(body.mass()*Math.max(1e-6,armSq)))
+    damping(body,true)
     body.wakeUp()
     return true
   }
 
-  // Follow quick swipes across the table, but keep the lever short so
-  // a handle grab can tilt the cup without flipping it over.
   function pull(body){
     point.copy(anchor).applyQuaternion(rotation).add(body.translation())
-    force.subVectors(target,point).multiplyScalar(32).clampLength(0,4.5)
-      .sub(body.velocityAtPoint(point)).multiplyScalar(.29).clampLength(0,.65)
+    force.subVectors(target,point).multiplyScalar(motion.spring).clampLength(0,motion.speed)
+      .sub(body.velocityAtPoint(point)).multiplyScalar(motion.gain).clampLength(0,motion.limit)
       .multiplyScalar(body.mass())
-    point.lerp(body.worldCom(),.83)
+    point.lerp(body.worldCom(),motion===assisted ? .83 : 1-leverage)
     body.applyImpulseAtPoint(force,point,true)
   }
 
@@ -125,6 +140,7 @@ export async function createCupPhysics(vessels,beforeStep){
       moving=true
       rotation.copy(body.rotation())
       if(v===held)pull(body)
+      if(motion===free)continue
       // A loose wrist at small angles, then stronger support to keep
       // the free surface upright enough for the shallow-water solver.
       up.copy(vertical).applyQuaternion(rotation)
@@ -146,6 +162,7 @@ export async function createCupPhysics(vessels,beforeStep){
       velocity.copy(body.velocityAtPoint(origin)).multiplyScalar(units)
       omega.copy(body.angvel())
       fluid?.step(timestep,pose,velocity,omega,false)
+      if(motion===free)continue
       // Sub-pixel rocking against the cloth can keep Rapier awake
       // indefinitely. Let the liquid finish settling on its own.
       if(held===v||!v.rest||v.last.distanceToSquared(origin)>.003**2||
@@ -211,6 +228,6 @@ export async function createCupPhysics(vessels,beforeStep){
     world.free()
     disposed=true
   }
-  return {grab,move,release,step,reset,dispose,get held(){return selected},
+  return {grab,move,release,step,reset,dispose,setKeepUpright,get held(){return selected},
     get active(){return !disposed&&(!!held||bodies.some(v=>!v.body.isSleeping()||v.fluid?.active))}}
 }

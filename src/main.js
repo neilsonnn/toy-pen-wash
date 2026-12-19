@@ -121,6 +121,7 @@ function change(){
     scene.inputCamera.zoom=orbit.minZoom
     scene.inputCamera.updateProjectionMatrix()
   }
+  scene.interaction?.physics?.setKeepUpright(settings.keepUpright)
   renderer.apply(settings,current)
   notes?.refresh()
   refresh()
@@ -189,7 +190,10 @@ function resize(){
 function prepareStudy(study){
   if(study.live)return
   study.live=study.create()
-  study.live.ready?.then(()=>{if(current===study)dirty=true},fail)
+  study.live.ready?.then(()=>{
+    study.live.interaction?.physics?.setKeepUpright(study.settings.keepUpright)
+    if(current===study)dirty=true
+  },fail)
   const {scene,camera,target}=study.live
   // OrbitControls owns a separate camera so its pointer and wheel events
   // can't move the renderer, pick rays or labels between camera drawings.

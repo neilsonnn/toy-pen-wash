@@ -50,7 +50,7 @@ The two reels drive the same length of tape at different angular speeds. The dec
 
 ### Coffee
 
-Drag the cup, tumbler, press or water carafe to pick it up. Scroll while holding to change its depth. The press stays sealed as the coffee sloshes inside. Crema follows the rim of the coffee, and thin drops let more light through. Only the tablecloth absorbs spills. A second spill of water can lighten the coffee stain. Press **B** to return the vessels, refill them and clear the cloth. The reset arrow also restores the camera.
+Drag the cup, tumbler, press or water carafe to pick it up. Vessels can tumble and land on their sides by default. Enable **Settings → Keep upright** for assisted pouring. Scroll while holding to change its depth. The press stays sealed as the coffee sloshes inside. Crema follows the rim of the coffee, and thin drops let more light through. Only the tablecloth absorbs spills. A second spill of water can lighten the coffee stain. Press **B** to return the vessels, refill them and clear the cloth. The reset arrow also restores the camera.
 
 On desktop, open **Settings → Glass & light**. Reflection and refraction start on. **Refraction** bends light through the glass and water. Setting **Caustics** to zero keeps the distortion and skips the extra light tracing on the table.
 

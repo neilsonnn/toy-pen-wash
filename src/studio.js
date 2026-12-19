@@ -50,7 +50,10 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     room.add(ui,'resetBodies').name('Reset objects')
   }
 
-  if(scene.interaction)gui.add(ui,'resetBodies').name('Refill & clean (B)')
+  if(scene.interaction){
+    add(gui,'keepUpright','Keep upright')
+    gui.add(ui,'resetBodies').name('Refill & clean (B)')
+  }
   let strength,porcelain,ior,caustics
   if(scene.optics){
     const glass=gui.addFolder('Glass & light')
