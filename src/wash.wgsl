@@ -6,10 +6,17 @@ fn washDirection(v: vec3f) -> vec3f {
 // The triplanar variant uses bind-pose coordinates. Its granulation stays on
 // a sleeve through each pose, even when the camera rotates around the figure.
 fn surfaceSample(tex:texture_2d<f32>, input:Vertex, offset:vec2f, frequency:f32) -> vec4f {
+  let p = input.rest * (frame.mode.w * frequency);
+  // On a flat box face two of the three projection weights are exactly
+  // zero. The bind-pose normal stays axial when the box turns.
+  let n=abs(input.axis);
+  if(max(n.x,max(n.y,n.z))>.5 && dot(n,n.yzx)==0.){
+    let uv=select(select(p.xy,p.zx,n.y>0.),p.yz,n.x>0.);
+    return textureSampleLevel(tex,washSampler,uv+offset,0.);
+  }
   let axis = abs(washDirection(input.axis));
   let weights = axis * axis * axis * axis;
   let w = weights / max(dot(weights, vec3f(1.0)), 0.0001);
-  let p = input.rest * (frame.mode.w * frequency);
   return textureSampleLevel(tex, washSampler, p.yz + offset, 0.0) * w.x
        + textureSampleLevel(tex, washSampler, p.zx + offset, 0.0) * w.y
        + textureSampleLevel(tex, washSampler, p.xy + offset, 0.0) * w.z;
@@ -38,6 +45,11 @@ fn brushStroke(input:Vertex,off:vec2f, strategy:u32) -> f32 {
   }
   let p=input.rest*frame.mode.w;
   let n=abs(input.axis);
+  if(max(n.x,max(n.y,n.z))>.5 && dot(n,n.yzx)==0.){
+    let uv=select(select(p.xy,p.xz,n.y>0.),p.zy,n.x>0.);
+    let bias=select(select(-.18,.27,n.y>0.),-.14,n.x>0.);
+    return rake(uv,bias,off).x;
+  }
   let weights=n*n*n*n;
   let w=weights/max(.0001,dot(weights,vec3f(1.)));
   return dot(w,vec3f(rake(p.zy,-.14,off).x,rake(p.xz,.27,off).x,rake(p.xy,-.18,off).x));
@@ -208,26 +220,11 @@ fn nightPools(input:Vertex,marks:vec4f)->vec3f {
   return col-stain*mix(vec3f(.21,.23,.28),vec3f(.25,.25,.21),amber);
 }
 
-@fragment
-fn wash(input: Vertex) -> Deposit {
-
-  // Fade subpixel fibres before they alias on distant or grazing surfaces.
-  let footprint=length(fwidth(input.rest))*frame.mode.w*1.38*f32(textureDimensions(paperStock).x);
-  let distanceToCut=cutDistance(input);
-  // Reserve a narrow band in the depth guide around the cut. Otherwise
-  // the discontinuity against whatever lies behind it would get a nib.
-  let cutLip=distanceToCut<=2.25*fwidth(distanceToCut)+.00075;
-  if(distanceToCut<0.){
-    // A portrait on bare paper can keep the front surface's depth.
-    // From below, this hides the inside of the bust and the far seams.
-    // Zero nib pressure, coverage and surface alpha leave just the sheet.
-    if(frame.clip.x==2.){
-      return Deposit(vec4f(frame.paper.rgb,0.),vec4f(.5,.5,0.,0.),.5);
-    }
-    discard;
-  }
-  let region = u32(draw.dark.w);
-  let environment = region >= 4u;
+// Local lighting for the studio and streets. The room, optical pass
+// and prelit night surfaces supply their own first coat.
+fn studioLight(input:Vertex,N:vec3f,V:vec3f,marks:vec4f,tooth:f32,lum:f32,washWeight:f32) -> vec3f {
+  let region=u32(draw.dark.w);
+  let environment=region>=4u;
   var light = select(frame.key, frame.fill, environment);
   if(frame.lighting.x<=-2.){
     // Normals are in the sampled camera frame, including held poses.
@@ -235,42 +232,12 @@ fn wash(input: Vertex) -> Deposit {
   }
   let shade = select(frame.shade, frame.fillShade, environment);
   let glint = select(frame.glint, frame.fillGlint, environment);
-  let V = select(washDirection(input.view), vec3f(0.0, 0.0, 1.0), frame.blank[1].w > 0.5);
-  let N = washDirection(select(input.N, -input.N, dot(input.N, V) < 0.0));
-
-  // Bind the last painted exposure of this draw. Two instances of one
-  // material sample different portions, stable across camera motion.
-  let strategy = u32(frame.mode.x);
-  // Give each piece its own brush pickup even when it shares a material,
-  // skeleton, draw call and exposure texture with another piece.
-  let soft=frame.brush.x==1.;
-  let pickup=select(0.,input.anchor.w*9.47,soft && strategy==2u);
-  let seed = draw.info.x + fract(max(-draw.params.z,0.)*.61803399)*43.21 + pickup;
-  let off = select(fract(vec2f(0.443, 0.782) * seed), vec2f(0.0), strategy == 0u);
-  let night=draw.reflected.w<0.;
-  let washWeight=select(draw.wash.w,1.,night);
-  var marks=vec4f(0.);
-  if(washWeight<1.){
-    let pool = washLayer(input, off, strategy);
-    var scumble = pool;
-    if (strategy != 0u) {
-      let slip = fract(vec2f(0.3911, 0.6853) * seed + vec2f(.37, .61));
-      scumble = washLayer(input, slip, strategy);
-    }
-    marks = mix(pool, scumble, vec4f(0.09, 0.24, 0.16, 0.39)) - vec4f(0.5);
-  }
-  if(washWeight>0.){marks=mix(marks,sharedWash(input),washWeight);}
-  // The filbert has its own directional projection below. Keep a second
-  // crosswise copy of its tracks out of the light and shadow ramps.
-  if(soft){marks.b=.57*marks.r;}
-  let tooth = marks.g * 0.31 + marks.b * 0.22 + marks.a * 0.12;
   let rough = frame.style.y;
   let tone = dot(N, light.xyz) + rough * (tooth + marks.r * 0.22);
   let angleKey = select(frame.style.w, 0.0, environment);
   let bands = washTerminator(N, washDirection(input.forward), V, region, tone, light.w, angleKey);
   let shadow = bands.x;
   let secondary = bands.y;
-  let lum = dot(mix(draw.base.xyz,draw.wash.xyz,washWeight), vec3f(0.25, 0.62, 0.13));
   let low = mix(draw.dark.xyz, shade.xyz * (0.17 + 0.83 * lum), 0.21);
   var col = mix(draw.base.xyz, low, saturate((shadow * 0.86 + secondary * 0.14) * shade.w));
   col *= 1.0 - min(0.36, max(0.0, shade.w - 1.0) * 0.42) * shadow;
@@ -316,8 +283,6 @@ fn wash(input: Vertex) -> Deposit {
   var dab = saturate((band * (0.41 + 0.59 * broken) + rim * 0.69) * glint.w * draw.bright.w);
   if(region!=5u){col = mix(col, mix(draw.bright.xyz, glint.xyz, 0.26), dab*(1.-washWeight));}
 
-  var contact=1.;
-  var sheen=0.;
   if (region == 5u) {
     if(frame.lighting.x==1.){
       let spark=smoothstep(.976,.994,dot(N,normalize(vec3f(-.48,.58,.67))));
@@ -332,16 +297,6 @@ fn wash(input: Vertex) -> Deposit {
       col=mix(col,vec3f(1.),spark);
     }
   }
-  else if (frame.lighting.x==1.) {
-    let exposed=opticalColor(input.pos.xy);
-    col=exposed.rgb;
-    sheen=step(.5,exposed.a);
-  }
-  else if (frame.lighting.x>=2.) {
-    let room=roomLight(input,N,V,marks,region);
-    col=room.rgb;
-    contact=room.a;
-  }
   else if (frame.lighting.x==-3.) {
     // Directional moonlight and a broken silver edge on the lit silhouette.
     let moon=smoothstep(-.14,.84,tone);
@@ -353,8 +308,93 @@ fn wash(input: Vertex) -> Deposit {
     }
     if(frame.lighting.y>0.){col=castWash(col,input.world,marks,N,region);}
   }
-  else if (night) { col=nightPools(input,marks); }
   else if (frame.lighting.y>0.) { col=castWash(col,input.world,marks,N,region); }
+  return col;
+}
+
+// Keep the ordinary opaque pipeline free of discard so hidden surfaces can
+// fail depth testing before running the pigment and lighting calculations.
+@fragment fn wash(input: Vertex) -> Deposit {
+  let width=fwidth(input.rest);
+  var lip=false;
+  if(frame.clip.x==2.){
+    // A sealed portrait keeps the front surface's depth even where the
+    // paper is bare, so it can use opaque depth testing as well.
+    let d=cutDistance(input);
+    lip=d<=2.25*fwidth(d)+.00075;
+    if(d<0.){return barePaper();}
+  }
+  return shadeSurface(input,lip,width);
+}
+
+fn barePaper() -> Deposit {
+  return Deposit(vec4f(frame.paper.rgb,0.),vec4f(.5,.5,0.,0.),.5);
+}
+
+@fragment fn cutWash(input: Vertex) -> Deposit {
+  let width=fwidth(input.rest);
+  let distanceToCut=cutDistance(input);
+  // Reserve a narrow band in the depth guide around the cut. Otherwise
+  // the discontinuity against whatever lies behind it would get a nib.
+  let cutLip=distanceToCut<=2.25*fwidth(distanceToCut)+.00075;
+  if(distanceToCut<0.){
+    if(frame.clip.x==2.){return barePaper();}
+    discard;
+  }
+  return shadeSurface(input,cutLip,width);
+}
+
+fn shadeSurface(input:Vertex,cutLip:bool,width:vec3f) -> Deposit {
+  // Fade subpixel fibres before they alias on distant or grazing surfaces.
+  let footprint=length(width)*frame.mode.w*1.38*f32(textureDimensions(paperStock).x);
+  let region = u32(draw.dark.w);
+  let environment = region >= 4u;
+  let V = select(washDirection(input.view), vec3f(0.0, 0.0, 1.0), frame.blank[1].w > 0.5);
+  let N = washDirection(select(input.N, -input.N, dot(input.N, V) < 0.0));
+
+  // Bind the last painted exposure of this draw. Two instances of one
+  // material sample different portions, stable across camera motion.
+  let strategy = u32(frame.mode.x);
+  // Give each piece its own brush pickup even when it shares a material,
+  // skeleton, draw call and exposure texture with another piece.
+  let soft=frame.brush.x==1.;
+  let pickup=select(0.,input.anchor.w*9.47,soft && strategy==2u);
+  let seed = draw.info.x + fract(max(-draw.params.z,0.)*.61803399)*43.21 + pickup;
+  let off = select(fract(vec2f(0.443, 0.782) * seed), vec2f(0.0), strategy == 0u);
+  let night=draw.reflected.w<0.;
+  let washWeight=select(draw.wash.w,1.,night);
+  var marks=vec4f(0.);
+  if(washWeight<1.){
+    let pool = washLayer(input, off, strategy);
+    var scumble = pool;
+    if (strategy != 0u) {
+      let slip = fract(vec2f(0.3911, 0.6853) * seed + vec2f(.37, .61));
+      scumble = washLayer(input, slip, strategy);
+    }
+    marks = mix(pool, scumble, vec4f(0.09, 0.24, 0.16, 0.39)) - vec4f(0.5);
+  }
+  if(washWeight>0.){marks=mix(marks,sharedWash(input),washWeight);}
+  // The filbert has its own directional projection below. Keep a second
+  // crosswise copy of its tracks out of the light and shadow ramps.
+  if(soft){marks.b=.57*marks.r;}
+  let tooth = marks.g * 0.31 + marks.b * 0.22 + marks.a * 0.12;
+  let lum = dot(mix(draw.base.xyz,draw.wash.xyz,washWeight), vec3f(0.25, 0.62, 0.13));
+  var col:vec3f;
+  var contact=1.;
+  var sheen=0.;
+  if(region!=5u && frame.lighting.x==1.){
+    let exposed=opticalColor(input.pos.xy);
+    col=exposed.rgb;
+    sheen=step(.5,exposed.a);
+  }else if(region!=5u && frame.lighting.x>=2.){
+    let room=roomLight(input,N,V,marks,region);
+    col=room.rgb;
+    contact=room.a;
+  }else if(night && region!=5u && frame.lighting.x!=-3.){
+    col=nightPools(input,marks);
+  }else{
+    col=studioLight(input,N,V,marks,tooth,lum,washWeight);
+  }
 
   let firstCoat=col;
   let pigment = dot(marks, vec4f(0.28, 0.25, 0.19, 0.12));

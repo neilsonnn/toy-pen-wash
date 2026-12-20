@@ -112,13 +112,20 @@ fn packGuide(uv:vec2f) -> vec4f {
   let p=vec2i(clamp(floor(q-.5),vec2f(0.),res-2.));
   let r=saturate(q-.5-vec2f(p));
   let d0=textureLoad(zMap,at,0);
-  let a=textureLoad(zMap,p,0);
-  let b=textureLoad(zMap,p+vec2i(1,0),0);
-  let c=textureLoad(zMap,p+vec2i(0,1),0);
-  let d=textureLoad(zMap,p+vec2i(1,1),0);
-  let span=max(max(a,b),max(c,d))-min(min(a,b),min(c,d));
-  let lim=select(1.-d0+n/f,1./(f-n),sheet.ortho>.5);
-  let depth=select(d0,mix(mix(a,b,r.x),mix(c,d,r.x),r.y),span<lim*sheet.viewHeight*.016);
+  var depth=d0;
+  // With a straight lens at native size every depth lookup is already
+  // centred. Only the warped and overscanned views need reconstruction.
+  let aligned=all(res==sheet.size)&&all(sheet.lens.xy==vec2f(0.))&&
+    sheet.lens.z==sheet.lens.w&&sheet.horizon==0.;
+  if(!aligned){
+    let a=textureLoad(zMap,p,0);
+    let b=textureLoad(zMap,p+vec2i(1,0),0);
+    let c=textureLoad(zMap,p+vec2i(0,1),0);
+    let d=textureLoad(zMap,p+vec2i(1,1),0);
+    let span=max(max(a,b),max(c,d))-min(min(a,b),min(c,d));
+    let lim=select(1.-d0+n/f,1./(f-n),sheet.ortho>.5);
+    depth=select(d0,mix(mix(a,b,r.x),mix(c,d,r.x),r.y),span<lim*sheet.viewHeight*.016);
+  }
   var z=n*f/(f*(1.-depth)+n*depth);
   if(sheet.lens.x>0. && sheet.lens.y>0.){
     // A common radial distance keeps cube edges out of the contour guide.
@@ -182,8 +189,13 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
   let paperUV=pos.xy/sheet.size.y;
   let px=vec2f(sheet.size.y/816.)/sheet.size;
   let stock=textureSampleLevel(stockMap,tileSampler,paperUV*1.38,0.);
-  let tooth=textureSampleLevel(washMap,tileSampler,paperUV*.84,0.)-.5;
-  let dry=textureSampleLevel(washMap,tileSampler,paperUV*2.3+vec2f(.816,.57),0.)-.5;
+  // Only the deckle, paper cut and off-mesh pickup use the dry sheet.
+  var tooth=vec4f(0.);
+  var dry=vec4f(0.);
+  if(sheet.border.x>0. || sheet.cut.x>0. || (sheet.paperOnMesh==0. && sheet.paperPickup>0.)){
+    tooth=textureSampleLevel(washMap,tileSampler,paperUV*.84,0.)-.5;
+    dry=textureSampleLevel(washMap,tileSampler,paperUV*2.3+vec2f(.816,.57),0.)-.5;
+  }
   let start=refractPage(uv);
   let cube=sheet.lens.x>0. && sheet.lens.y>0.;
   let unit=select(px/sheet.lens.w,vec2f(1./3.,.5)/816.,cube);

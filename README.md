@@ -17,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open [toy-pen-wash](http://127.0.0.1:5327/) and choose a study in the top-left picker.
+Open [toy-pen-wash](http://127.0.0.1:5327/) and choose a study from the scene menu.
 
 Run `npm test` to check the engine or `npm run build` to generate the static gallery in `dist/`. Serve it over HTTPS or localhost for WebGPU. Use `npm run preview` to check the build locally.
 
@@ -31,12 +31,12 @@ In Walk, **Settings → Location** switches between [Moonlight](http://127.0.0.1
 
 ## Compare a drawing
 
-Tap the handwritten name in the upper left to choose a scene. The comparison slider sits at the top between the scene menu and **Reset view**. The sliders icon in the upper right opens **Settings**, where **Animation → Poses** sets the motion rhythm. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.
+Tap the handwritten name to choose a scene. The comparison slider sits between the scene menu and **Reset view**. The sliders icon opens **Settings**, where **Animation → Poses** sets the motion rhythm. On phones and other coarse-pointer devices, the toolbar sits above the bottom safe area, settings open upward and the GitHub link is hidden. The same layout applies to windows up to 660 pixels wide. On desktop the toolbar stays at the top.
 
-- In any study with a reference painting, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. Pinching or scrolling changes lens zoom from the current position, even in Hillside. The reference scales with lens zoom and stays centered during orbit. Views start and reset at 1× on all devices. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
+- In any study with a reference painting, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. Pinching or scrolling changes lens zoom from the current position, even in Hillside. The reference scales with lens zoom and stays centered during orbit. Gallery scenes start and reset at 3× on mobile and 1× on desktop. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
 - With the divider focused, use the left and right arrows for 1% steps or hold **Shift** for 10%. **Home** hides the original and **End** reveals it in full.
 - Open **Settings** and turn on **Topology** to see the triangles of the posed surfaces through the same lens. Turn it off to return to your previous paint and ink settings.
-- In the upper-right panel, **View** selects a camera or an isolated model where available. Select a model to enable **Camera → Portrait**.
+- In **Settings**, **View** selects a camera or an isolated model where available. Select a model to enable **Camera → Portrait**.
 - In scenes with view presets, press **O**. The camera traces a small figure eight around the current view every six seconds. Press it again to hold the angle, drag to take over, or reset to return to the reference.
 
 ## Scenes

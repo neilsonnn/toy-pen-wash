@@ -113,5 +113,11 @@ export async function createBoxPhysics(parts){
     world.free()
     disposed=true
   }
-  return {step,reset,grab,move,release,dispose,get held(){return held?.mesh??null}}
+  return {step,reset,grab,move,release,dispose,
+    get held(){return held?.mesh??null},
+    get active(){
+      if(held)return true
+      for(const {body} of bodies.values())if(!body.isSleeping())return true
+      return false
+    }}
 }

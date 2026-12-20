@@ -75,6 +75,7 @@ fn sensorUV(uv:vec2f, size:vec2f, extentSq:f32, lens:vec4f, horizon:f32) -> vec2
     let top=min(.5,.24*diagonal/size.y);
     delta.y-=horizon*min(1.,x*x)*(delta.y+top);
   }
+  if(lens.x==0. && lens.y==0.){return .5+delta*(lens.z/lens.w);}
   if(lens.x<0.){
     // Hillside bends the walls sideways independently of the road arch.
     let offset=uv-.5;

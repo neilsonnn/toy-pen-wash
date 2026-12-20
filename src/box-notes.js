@@ -23,6 +23,7 @@ export function makeBoxNotes(art,{camera,lab},settings,change){
     names.map(name=>'<span>'+name+'</span>').join('')
   const labels=[...layer.querySelectorAll('span')]
   const controls=document.querySelector('.lil-gui.root.autoPlace')
+  const tools=document.querySelector('#tools')
   const leaders=[...layer.querySelectorAll('g')]
   let sample=0,restore=[]
   function revert(){
@@ -54,9 +55,13 @@ export function makeBoxNotes(art,{camera,lab},settings,change){
   function draw(){
     if(layer.hidden)return
     const w=art.clientWidth,h=art.clientHeight,portrait=w<=h
-    const top=controls?.getBoundingClientRect().bottom??0
-    const firstRight=Math.max(.25,(top+24)/h)
-    const lastRight=Math.max(.79,firstRight+.17)
+    // Leave room on the edge where the toolbar and settings are docked.
+    const bar=tools.getBoundingClientRect(),panel=controls?.getBoundingClientRect()
+    const below=bar.top>h/2
+    const top=below?0:panel?.bottom??0
+    const bottom=below?(panel?.top||bar.top):h
+    const lastRight=Math.min(bottom-24,Math.max(.79*h,top+24+.17*h))
+    const firstRight=Math.min(Math.max(.25*h,top+24),lastRight-.17*h)
     for(const [i,[,target]] of effects.entries()){
       const p=target().project(camera)
       const q=paperPoint(new Vector2(p.x,p.y),settings,w/h)
@@ -67,8 +72,8 @@ export function makeBoxNotes(art,{camera,lab},settings,change){
       const left=i%2===0
       const slot=[0,1,2,0,1,2][i]
       const x=portrait?w*(column+.5)/3:w*(left?.22:.78)
-      const level=left?.25+.25*slot:firstRight+(lastRight-firstRight)*slot/2
-      const y=portrait?(row?.87*h:Math.max(.13*h,top+25)):level*h
+      const level=left?(.25+.25*slot)*h:firstRight+(lastRight-firstRight)*slot/2
+      const y=portrait?(row?Math.min(.87*h,bottom-25):Math.max(.13*h,top+25)):level
       // The global left cut also exposes the paper behind the left labels.
       const onPaper=settings.leftCut>.29 && (portrait?column===0:left)
       label.classList.toggle('onPaper',onPaper)

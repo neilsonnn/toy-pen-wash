@@ -8,6 +8,7 @@ import PaperWorker from './paper-worker.js?worker&inline'
 import { createWashCycle } from './wash-cycle.js'
 import { createCardView,delayedRoot } from './orbit-cards.js'
 import { createMotionWash } from './moving-wash.js'
+import { createShadowCache } from './shadow-cache.js'
 import repaint from './repaint.wgsl?raw'
 import { lensParameters } from './lens.js'
 import { writeSurfaceAnchors, writeStrokeAxes, writeStrokePaths } from './surfaces.js'
@@ -158,6 +159,7 @@ async function makePipelines(device,layouts) {
     {shaderLocation:9,offset:100,format:'float32'},
   ]}]}
   function pipeline(entryPoint,additive=false,glaze=false){
+    const surface=entryPoint==='wash'||entryPoint==='cutWash'
     const target={format:'rgba8unorm'}
     if(glaze)target.writeMask=GPUColorWrite.RED|GPUColorWrite.GREEN|GPUColorWrite.BLUE
     if(additive)target.blend={
@@ -166,12 +168,12 @@ async function makePipelines(device,layouts) {
     }
     const targets=[target]
     if(entryPoint==='drawing'||entryPoint==='lettering')targets.push({format:'r8unorm'})
-    if(entryPoint==='wash'||additive)targets.push({format:'rgba8unorm',writeMask:additive||glaze?0:GPUColorWrite.ALL})
-    if(entryPoint==='wash'||additive)targets.push({format:'r8unorm',writeMask:additive||glaze?0:GPUColorWrite.ALL})
+    if(surface||additive)targets.push({format:'rgba8unorm',writeMask:additive||glaze?0:GPUColorWrite.ALL})
+    if(surface||additive)targets.push({format:'r8unorm',writeMask:additive||glaze?0:GPUColorWrite.ALL})
     return device.createRenderPipelineAsync({
       label:entryPoint,vertex,
       multisample:{count:entryPoint==='drawing'||entryPoint==='lettering'?inkSamples:1},
-      layout:device.createPipelineLayout({bindGroupLayouts:entryPoint==='wash'?[layouts[0],layouts[1],layouts[3]]:
+      layout:device.createPipelineLayout({bindGroupLayouts:surface?[layouts[0],layouts[1],layouts[3]]:
         entryPoint==='drawing'?layouts.slice(0,2):layouts.slice(0,3)}),
       fragment:{module,entryPoint,targets},
       primitive:{topology:'triangle-list',cullMode:'none'},
@@ -192,7 +194,7 @@ async function makePipelines(device,layouts) {
     primitive:{topology:'triangle-list',cullMode:'none'},
     depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'less-equal'}
   })
-  return Promise.all([pipeline('wash'),pipeline('lightSprite',true),pipeline('drawing'),pipeline('lettering'),cast,pipeline('wash',false,true),wire])
+  return Promise.all([pipeline('wash'),pipeline('lightSprite',true),pipeline('drawing'),pipeline('lettering'),cast,pipeline('cutWash',false,true),wire,pipeline('cutWash')])
 }
 
 // Let the GPU compile pipelines while a worker paints the two texture sheets.
@@ -257,6 +259,8 @@ export async function makeRenderer(canvas,onLoss) {
   const castMap=device.createTexture({label:'Light depth',size:[1536,1536],format:'depth32float',
     usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT})
   const castView=castMap.createView()
+  const fromLight=frame.subarray(252,268)
+  const needsShadow=createShadowCache(fromLight)
   const compare=device.createSampler({...filter,compare:'less-equal'})
   const lightGroup=view=>device.createBindGroup({layout:layouts[3],entries:[
     {binding:2,resource:view},{binding:3,resource:castView},{binding:4,resource:compare},{binding:7,resource:paperMap.createView()}
@@ -358,7 +362,7 @@ export async function makeRenderer(canvas,onLoss) {
     softbox.position.fromArray(frame,48).multiplyScalar(5800)
     softbox.lookAt(0,0,0)
     softbox.updateMatrixWorld(true)
-    matrix.multiplyMatrices(softbox.projectionMatrix,softbox.matrixWorldInverse).toArray(frame,252)
+    matrix.multiplyMatrices(softbox.projectionMatrix,softbox.matrixWorldInverse).toArray(fromLight)
     // Use the same world-space sun for surface shading and the depth map.
     const lighting=study.worldLight?-2:study.pigmentShadows?-1:0
     frame.set([lighting,settings.cast,.00023/softbox.zoom,1.2],268)
@@ -404,13 +408,13 @@ export async function makeRenderer(canvas,onLoss) {
     pass.setBindGroup(2,buffers.triangles)
     drawViews(pass,buffers.count,false,cube?painting.width/3:0)
   }
-  function render({scene,camera,lab,optics,shadowFocus,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom,wipe=0){
+  function render({scene,camera,lab,optics,shadowFocus,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom,wipe=0,inkOnly=false){
     frameId++
     if(shadowFocus){
       sun.position.fromArray(frame,48).multiplyScalar(18).add(shadowFocus)
       sun.lookAt(shadowFocus)
       sun.updateMatrixWorld()
-      matrix.multiplyMatrices(sun.projectionMatrix,sun.matrixWorldInverse).toArray(frame,252)
+      matrix.multiplyMatrices(sun.projectionMatrix,sun.matrixWorldInverse).toArray(fromLight)
     }
     const wire=settings.topology
     // The isolated clay turntable shows the exact skinned surface.
@@ -502,7 +506,9 @@ export async function makeRenderer(canvas,onLoss) {
       frame[268]=1
       frame[271]=optical.dropOffset
     }
-    const shadow=!wire&&!lab&&!optics&&settings.cast>0?encoder.beginRenderPass({
+    const recast=!inkOnly&&!wire&&!lab&&!optics&&settings.cast>0&&
+      needsShadow(ordered[0],frame[241],frame[242],shadowFocus||frame[344])
+    const shadow=recast?encoder.beginRenderPass({
       label:'Painted cast shadows',
       colorAttachments:[],depthStencilAttachment:{view:castView,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}
     }):null
@@ -514,7 +520,7 @@ export async function makeRenderer(canvas,onLoss) {
       ],
       depthStencilAttachment:{view:zView,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}
     })
-    let pass=shadow||surfacePass()
+    let pass=inkOnly?null:shadow||surfacePass()
     let count=0
     if(shadow){
       shadow.setPipeline(pipelines[4])
@@ -537,12 +543,12 @@ export async function makeRenderer(canvas,onLoss) {
     }
     // A cheek glaze tests against the face, but cannot change its depth,
     // write to the edge guide, cast a shadow or occlude drawn features.
-    for(const kind of wire?[0]:[0,5,1,2,3]){
+    for(const kind of wire?[0]:inkOnly?[2,3]:[0,5,1,2,3]){
       const objects=ordered[kind]
       if(kind===2) {
         // Keep the custom tapered ink geometry on its own sheet. Test it
         // against the painted surfaces but never leak it into a wet glaze.
-        pass.end()
+        pass?.end()
         pass=encoder.beginRenderPass(inkPass)
         pass.setPipeline(seedInk)
         pass.setBindGroup(0,inkSurface)
@@ -550,7 +556,8 @@ export async function makeRenderer(canvas,onLoss) {
         optical?.ink(pass,flowView,colorView)
       }
       if(!objects.length)continue
-      pass.setPipeline(pipelines[wire?6:kind])
+      const cutSurface=kind===0&&(frame[344]===1||frame[366]>0)
+      pass.setPipeline(pipelines[wire?6:cutSurface?7:kind])
       pass.setBindGroup(0,common)
       let active=common
       const localWash=!wire&&animatedWash&&(kind===0||kind===5)

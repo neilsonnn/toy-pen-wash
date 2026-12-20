@@ -1,9 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera } from 'three'
-import { advancePhysics,characterTime,createPlayback,exposureAt } from '../src/character-time.js'
+import { advancePhysics,characterTime,createPaintSchedule,createPlayback,exposureAt } from '../src/character-time.js'
 
 const split={animationRhythm:'threes',cameraReink:'fours',cameraRewash:0,washRedraw:24,inkRedraw:4}
+
+test('ink-only frames preserve paint until a pose, view or wash changes',()=>{
+  const schedule=createPaintSchedule()
+  const drawing={ink:0,wash:{base:0,motion:0}}
+  assert.equal(schedule(drawing,false,false),'all')
+  const next={...drawing,ink:1}
+  assert.equal(schedule(next,false,false),'ink')
+  for(const key of ['publishCamera','redraw','update']){
+    assert.equal(schedule({...drawing,[key]:true},false,false),'all')
+  }
+  assert.equal(schedule({...drawing,wash:{base:0,motion:1}},false,false),'all')
+  assert.equal(schedule({...drawing,wash:{base:1,motion:1}},false,false),'all')
+  assert.equal(schedule(drawing,false,true),'all')
+})
+
+test('sleeping solids finish a pose before reusing it and still reink',()=>{
+  const schedule=createPaintSchedule()
+  const pose={ink:0,wash:{base:0,motion:0},poseChanged:true,update:true}
+  assert.equal(schedule(pose,false,true),'all')
+  assert.equal(schedule({...pose,poseChanged:false,update:false},true,true),'all')
+  assert.equal(schedule(pose,true,false),'all')
+  assert.equal(schedule(pose,true,false),'hold')
+  assert.equal(schedule({...pose,ink:1},true,false),'ink')
+  assert.equal(schedule(pose,false,false),'all')
+})
 
 test('free orbit follows the live camera',()=>{
   const camera=new PerspectiveCamera(),clock=createPlayback()

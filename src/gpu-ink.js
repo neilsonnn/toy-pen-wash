@@ -27,6 +27,7 @@ struct Pen {
   horizon: f32,
   scrawlScale: f32,
   wipe: f32,
+  travel: f32,
   strokes: StrokeSpace,
 };
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -34,6 +35,11 @@ struct Pen {
 
 @group(0) @binding(3) var linearFilter: sampler;
 @group(0) @binding(4) var marks: texture_2d<f32>;
+
+fn tileIndex(p:vec2i)->u32 {
+  let tile=vec2u(clamp(p,vec2i(0),vec2i(pen.dimensions)-1))/16u;
+  return tile.y*((u32(pen.dimensions.x)+15u)/16u)+tile.x;
+}
 
 fn authored(coord:vec2f) -> vec4f {
   let uv=sensorUV(coord/pen.dimensions,pen.dimensions,pen.extentSq,pen.lens,pen.horizon);
@@ -49,6 +55,7 @@ fn page(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
 `
 
 const contour = /* wgsl */ `
+@group(0) @binding(8) var<storage,read_write> occupied:array<atomic<u32>>;
 fn guide(at: vec2i) -> vec2f {
   let size = vec2i(pen.dimensions);
   let p = clamp(at, vec2i(0), size - vec2i(1)) + vec2i(0, size.y);
@@ -88,6 +95,7 @@ fn contourField(@builtin(position) here: vec4f) -> @location(0) vec4f {
   // Preserve the four-sample author coverage in A. GB still carry
   // the depth normal so a wet edge can pick up the foreground colour.
   let alpha=authored(here.xy).a;
+  if(alpha>0.){atomicStore(&occupied[tileIndex(p)],1u);}
   if(c.y<.065){return vec4f(0.,.5,.5,alpha);}
   let px = 816.0 / pen.dimensions.y;
   let l = guide(p + vec2i(-1, 0));
@@ -101,6 +109,7 @@ fn contourField(@builtin(position) here: vec4f) -> @location(0) vec4f {
   let y=select(0.,axisResponse(t,c,b,px),p.y>0 && p.y<last.y);
   let confidence = max(x,y);
   if (confidence < 0.001) { return vec4f(0.,.5,.5,alpha); }
+  atomicStore(&occupied[tileIndex(p)],1u);
   // A Sobel direction on the depth guide, independent of lighting
   // and water marks. It stays continuous across both sides of a silhouette.
   let tl = guide(p + vec2i(-1,-1));
@@ -117,6 +126,23 @@ fn contourField(@builtin(position) here: vec4f) -> @location(0) vec4f {
 `
 
 const inking = /* wgsl */ `
+@group(0) @binding(8) var<storage,read> occupied:array<u32>;
+
+// Bound both the first field samples and the echo. Where neither can
+// see a mark we can return before any nib noise or distortion work.
+fn touchesInk(p:vec2i)->bool {
+  if(pen.travel>16.){return true;}
+  let d=select(8,16,pen.travel>8.);
+  let x=vec2i(d,0);
+  let y=x.yx;
+  var nearby=occupied[tileIndex(p-x-y)]|occupied[tileIndex(p-x+y)]|
+             occupied[tileIndex(p+x-y)]|occupied[tileIndex(p+x+y)];
+  if(d>8){
+    nearby|=occupied[tileIndex(p)]|occupied[tileIndex(p-x)]|occupied[tileIndex(p+x)]|
+            occupied[tileIndex(p-y)]|occupied[tileIndex(p+y)];
+  }
+  return nearby!=0u;
+}
 @group(0) @binding(2) var field: texture_2d<f32>;
 @group(0) @binding(5) var fills: texture_2d<f32>;
 
@@ -165,7 +191,7 @@ fn contourBend(p:vec2f,n:vec2f,axis:vec2f,weight:f32) -> f32 {
 
 fn inkAt(coord:vec2f,sheet:vec4f,washWeight:f32) -> vec4f {
   let wash=vec4f(sheet.rgb,1.);
-  if(sheet.a==0.){return wash;}
+  if(sheet.a==0. || !touchesInk(vec2i(coord))){return wash;}
   let scale=pen.scale;
   let radius=pen.thickness*scale*pen.zoom;
   // Resolve authored marks and silhouettes at the same stable pen position.
@@ -174,7 +200,7 @@ fn inkAt(coord:vec2f,sheet:vec4f,washWeight:f32) -> vec4f {
     let uv=sensorUV(coord/pen.dimensions,pen.dimensions,pen.extentSq,pen.lens,pen.horizon);
     anchor=816.*strokeUV(uv,pen.lens,pen.strokes,-1.);
   }
-  let nib=redraw(anchor,pen.exposure,pen.roughness,pen.variation,pen.breaks,pen.scrawl,pen.scrawlScale);
+  let nib=redraw(anchor,pen.roughness,pen.variation,pen.scrawl,pen.scrawlScale);
   let path=coord+scale*nib.offset;
   let center=readField(path);
   let reach=clamp(1.39*max(.91*scale,radius),1.17,2.42);
@@ -215,7 +241,10 @@ fn inkAt(coord:vec2f,sheet:vec4f,washWeight:f32) -> vec4f {
   let uv=sensorUV(path/pen.dimensions,pen.dimensions,pen.extentSq,pen.lens,pen.horizon);
   let mark=textureSampleLevel(marks,linearFilter,uv,0.);
   let solid=saturate(textureSampleLevel(fills,linearFilter,uv,0.).r/max(.001,mark.a));
-  let alpha=saturate(strength*nib.flow*pen.density)*smoothstep(0.,.16,pen.thickness);
+  // Evaluate the four stochastic pen lifts only where ink actually lands.
+  let shift=fract(vec2f(.75487767,.5698403)*pen.exposure);
+  let flow=penContact(anchor+shift*683.,pen.breaks)*nib.flow;
+  let alpha=saturate(strength*flow*pen.density)*smoothstep(0.,.16,pen.thickness);
   let absorb=sheet.a*mix(alpha,mark.a,solid);
   if(absorb<.001){return wash;}
 
@@ -314,7 +343,7 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
   const format = gpu.getPreferredCanvasFormat()
   // Round the Pen uniform to a whole number of vec4s.
   const params = new Float32Array(48)
-  let image, markView, fillView, field, uniforms, fieldView, contourGroup, strokeGroup
+  let image, markView, fillView, field, uniforms, fieldView, contourGroup, strokeGroup, occupied
   let width = 0, height = 0, disposed = false
 
   function dispose() {
@@ -324,6 +353,7 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
     context.unconfigure()
     image = null
     field?.destroy()
+    occupied?.destroy()
     uniforms?.destroy()
   }
 
@@ -360,6 +390,9 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
       if (!Number.isInteger(h)) throw new Error('Invalid packed guide height.')
       if (width !== w || height !== h) {
         field?.destroy()
+        occupied?.destroy()
+        occupied=device.createBuffer({label:'Ink coverage tiles',size:4*Math.ceil(w/16)*Math.ceil(h/16),
+          usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST})
         width = canvas.width = w
         height = canvas.height = h
         field = device.createTexture({
@@ -374,6 +407,7 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
         { binding: 0, resource: image.createView() },
         { binding: 1, resource: { buffer: uniforms } },
         { binding: 3, resource: filter }, { binding: 4, resource: marks },
+        { binding: 8, resource: {buffer:occupied} },
       ]
       contourGroup = device.createBindGroup({
         layout: contours.getBindGroupLayout(0), entries,
@@ -392,7 +426,10 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
       params[24]=wipe
       device.queue.writeBuffer(uniforms, 0, params)
       const encoder = device.createCommandEncoder({ label: 'Ink drawing' })
-      if(redraw)pass(encoder, fieldView, contours, contourGroup)
+      if(redraw){
+        encoder.clearBuffer(occupied)
+        pass(encoder, fieldView, contours, contourGroup)
+      }
       pass(encoder, context.getCurrentTexture().createView(), strokes, strokeGroup)
       device.queue.submit([encoder.finish()])
     }
@@ -412,6 +449,10 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
           theta,barrel,scale,overscan,settings.lineOnly?1:settings.drawing??0,
           settings.redrawOffset,settings.horizon,settings.scrawlScale,
         ])
+        // Maximum component of redraw's offset plus the longer of its
+        // return path or field reach. Include the bilinear footprint.
+        const s=settings.scrawl,k=params[12]
+        params[25]=k*(.34*s+.355*settings.rough+4.3*Math.max(0,s-1))+Math.max(2.42,4.55*k)+1
         present(wipe,true)
       } catch (error) {
         fail(error)

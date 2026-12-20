@@ -166,7 +166,7 @@ export function createCornell(){
     scene.add(mesh)
     markDelayed(mesh)
   }
-  const lab={parts,walls,panel,tall,low,ball}
+  const lab={parts,walls,panel,tall,low,ball,get active(){return this.physics?.active}}
   const ready=createBoxPhysics(parts).then(physics=>{lab.physics=physics})
   function update(time,dt,settings,view=camera){
     scene.background=settings.dark?black:null

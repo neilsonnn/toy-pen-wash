@@ -1,3 +1,16 @@
+// Bound the whole bundle of rays to the lamp in the solid's local axes.
+// On each axis the slowest ray sets a deadline for crossing the far face.
+// If even the fastest ray can't reach the near face by then, all miss.
+fn mayBlockLight(p:vec3f,center:vec3f,spread:vec3f,h:vec4f)->bool {
+  let speed=select(-center,center,p<vec3f(0.));
+  // Allow for the sphere's soft rim, the box's .004 interval feather
+  // and the nearly-parallel direction clamp in lightBlocked.
+  let bounds=select(h.xyz,vec3f(h.w+.024),h.w>0.)+.004*(abs(center)+spread)+.0001;
+  let exitTime=(abs(p)+bounds)/max(speed-spread,vec3f(.00001));
+  let last=min(1.,min(exitTime.x,min(exitTime.y,exitTime.z)));
+  return all(abs(p)-bounds<=last*max(speed+spread,vec3f(0.)));
+}
+
 // Project the visible solids into the square luminaire. For a box, clip
 // the segment to all three slabs in object space. The sphere uses its chord.
 // This works for airborne objects and arbitrarily rotated stacks too.
@@ -33,6 +46,10 @@ fn roomLight(input:Vertex, N:vec3f, V:vec3f, marks:vec4f, region:u32) -> vec4f {
   let l=washDirection(ray);
   let h=washDirection(l+eye);
   let halfWidth=frame.room.x*select(.64,.29,dark);
+  let shift=(marks.gb+marks.ar*.52)*frame.style.y*.43;
+  let tooth=(marks.g*.15+marks.r*.12+marks.b*.084)*frame.style.y;
+  let beam=select(1.,smoothstep(.12,.93,l.y+tooth*.4),dark);
+  let shadowEnabled=frame.lighting.y>0. && frame.room.y>0. && beam>0.;
   var clear=1.;
   var contact=1.;
   // The light samples follow a fixed pattern per occluder. Only the
@@ -49,10 +66,13 @@ fn roomLight(input:Vertex, N:vec3f, V:vec3f, marks:vec4f, region:u32) -> vec4f {
     let toBody=(vec4f(-point,0.)*m).xyz;
     let weight=smoothstep(-.12,.59,dot(n,washDirection(toBody)));
     contact*=1.-weight*(.32*exp(-dist*9.)+.125*exp(-dist*2.6));
+    // Contact also feeds the clay view, even when the lamp is off.
+    if(!shadowEnabled || clear==0.){continue;}
     let toLight=(m*vec4f(ray,0.)).xyz;
     let basisX=m[0].xyz*halfWidth;
     let basisZ=m[2].xyz*halfWidth;
-    let shift=(marks.gb+marks.ar*.52)*frame.style.y*.43;
+    let center=toLight+basisX*shift.x+basisZ*shift.y;
+    if(!mayBlockLight(point,center,abs(basisX)+abs(basisZ),ext)){continue;}
     var blocked=0.;
     for(var j=0;j<12;j++){
       let texel=fract(vec2f(.75488,.56984)*f32(j)+.5)*2.-1.+shift;
@@ -66,11 +86,9 @@ fn roomLight(input:Vertex, N:vec3f, V:vec3f, marks:vec4f, region:u32) -> vec4f {
   let green=exp(-max(.0,2.-p.x)*.81)*(.63+.37*n.x);
   let bounce=vec3f(.41,.061,.018)*red+vec3f(.018,.26,.16)*green;
   let base=draw.base.rgb;
-  let tooth=(marks.g*.15+marks.r*.12+marks.b*.084)*frame.style.y;
   let facing=dot(n,l);
   let lambert=max(facing,0.);
   let bands=washTerminator(N,washDirection(input.forward),V,region,facing+tooth,key.w,frame.style.w);
-  let beam=select(1.,smoothstep(.12,.93,l.y+tooth*.4),dark);
   let lightLoad=frame.room.y*visibility*beam;
   let diffuse=(.56*lambert+.32*(1.-bands.x)+.12*(1.-bands.y))*(1.26-.16*length(ray));
   let lit=lightLoad*diffuse;

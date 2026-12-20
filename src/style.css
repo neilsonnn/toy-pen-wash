@@ -43,6 +43,7 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 
 :root{
   --top:calc(env(safe-area-inset-top) + clamp(9px,2.1vh,24px));
+  --bottom:calc(env(safe-area-inset-bottom) + clamp(9px,2.1vh,24px));
   --left:calc(env(safe-area-inset-left) + clamp(10px,1.65vw,32px));
   --right:calc(env(safe-area-inset-right) + clamp(10px,1.65vw,32px))
 }
@@ -102,7 +103,7 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
 #reveal::-moz-range-thumb{width:20px;height:40px;border:none}
 #actions{display:flex;gap:2px}
 #source{
-  position:fixed;right:var(--right);bottom:calc(env(safe-area-inset-bottom) + clamp(9px,2.1vh,24px));
+  position:fixed;right:var(--right);bottom:var(--bottom);
   display:grid;place-items:center;width:44px;height:44px;color:inherit
 }
 #source svg{width:26px}
@@ -126,6 +127,16 @@ body .lil-gui.root>.title{display:none}
 body .lil-gui.root>.children{min-height:0;overscroll-behavior:contain}
 #studio .lil-gui .lil-gui>.title{padding-left:calc(var(--padding) + var(--folder-indent));color:#e5dcd4;font-weight:500}
 
+@media (pointer:coarse),(max-width:660px){
+  #tools{top:auto;bottom:var(--bottom)}
+  #source{display:none}
+  .walk-hint{bottom:calc(var(--bottom) + 50px);right:var(--right)}
+  body .lil-gui.root.autoPlace{
+    --panel-bottom:calc(var(--bottom) + 50px);
+    top:auto;bottom:var(--panel-bottom);
+    max-height:calc(100dvh - var(--panel-bottom) - env(safe-area-inset-top) - 10px)
+  }
+}
 
 /* The capture frame stays aligned at every point in a wipe, even if the
    recording monitor is wider or taller than the drawing. */

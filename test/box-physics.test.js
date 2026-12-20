@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Mesh, Vector3 } from 'three'
 import { createBoxPhysics } from '../src/box-physics.js'
+import { createCornell } from '../src/cornell.js'
+import { advancePhysics, defaultPlayback } from '../src/character-time.js'
 
 async function simulate(t,parts){
   const physics=await createBoxPhysics(parts)
@@ -12,6 +14,25 @@ async function simulate(t,parts){
 function advance(physics,frames){
   for(let i=0;i<frames;i++)physics.step(1/60)
 }
+
+test('settled Cornell stops extra physics redraws and wakes on grab or reset',async t=>{
+  const {lab,ready}=createCornell()
+  await ready
+  const {physics,ball}=lab
+  t.after(()=>physics.dispose())
+  const betweenPoses=()=>advancePhysics(lab,1/60,{poseChanged:false},defaultPlayback)
+  advance(physics,240)
+  assert.equal(betweenPoses(),false)
+  assert(physics.grab(ball,ball.position))
+  physics.move(new Vector3(0,2,0))
+  assert.equal(betweenPoses(),true)
+  physics.release()
+  assert.equal(betweenPoses(),true)
+  advance(physics,600)
+  assert.equal(betweenPoses(),false)
+  physics.reset()
+  assert.equal(betweenPoses(),true)
+})
 
 test('holding a drawing keeps its picking transform while gravity continues at the fixed rate',async t=>{
   const ball=new Mesh(),other=new Mesh()

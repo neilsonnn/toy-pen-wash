@@ -1,11 +1,12 @@
 import { minimumZoom } from './lens.js'
 import { installLensZoom } from './lens-zoom.js'
+import { mobile } from './mobile.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Vector2 } from 'three'
 import { studies,initial,loadStudy,paperDefaults } from './studies.js'
 import { makeRenderer } from './renderer.js'
 import { timelineFps } from './wash-cycle.js'
-import { advancePhysics, createPlayback, defaultPlayback, rhythms } from './character-time.js'
+import { advancePhysics, createPaintSchedule, createPlayback, defaultPlayback, rhythms } from './character-time.js'
 import { makeRecording,reelFrame,reelScenes,reelCutTime } from './recording.js'
 import { makeViews,makeTurnaround } from './views.js'
 import { makeStudio } from './studio.js'
@@ -41,6 +42,7 @@ let dirty=true,playing=true,lifting=false,portrait=false,failed=false
 let cameraMoved=false,seeking=false,viewTime=0
 let previous=0,paintDirty=false
 let disposeZoom,grab,reelGrab,notes,step=0,time=0,split=50
+const schedulePaint=createPaintSchedule()
 
 // Commands shared by lil-gui and keyboard shortcuts. Model, lens and paint
 // values are bound directly to the active scene's settings in the GUI.
@@ -267,6 +269,9 @@ function switchStudy(study,fromReel=false) {
   const interaction=scene.interaction??scene.lab
   art.classList.toggle('boxStudy',box)
   portrait=false
+  // Start at the same lens setting a pinch would produce. Project the
+  // reference at that size and let OrbitControls save it for Reset.
+  scene.inputCamera.zoom=mobile?3:1
   resize()
   art.setAttribute('aria-label',box?'Drag a solid to grab it. Scroll while holding for depth. Drag elsewhere to orbit.':'Drag to orbit the scene. Scroll to zoom. Double-click to reset.')
   if(scene.interaction)art.setAttribute('aria-label','Drag the cup, glass, coffee press or water carafe. Scroll while holding to adjust depth. Press B to refill and clear spills.')
@@ -607,7 +612,10 @@ function animate(now){
     }
     step=0
     const zoom=scene.camera.zoom*(scene.camera.isPerspectiveCamera?current.homeDistance/scene.cameraDistance:1)
-    if(paintDirty||drawing.present||presentPhysics)renderer.render(scene,drawing,settings,views.solo,zoom,cut)
+    const paint=paintDirty||drawing.present||presentPhysics
+      ?schedulePaint(drawing,rig?.active===false,dirty||paintDirty||presentPhysics||reel||settings.topology)
+      :'hold'
+    if(paint!=='hold')renderer.render(scene,drawing,settings,views.solo,zoom,cut,paint==='ink')
     else if(wiping)renderer.wipe(cut)
     grab?.draw()
     notes?.draw()

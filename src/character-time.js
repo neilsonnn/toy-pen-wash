@@ -125,6 +125,23 @@ export function advancePhysics(rig,dt,drawing,settings,inspect=false){
   return inspect||active&&(rotationOnly||!!(rig.drawFluids&&continuous))
 }
 
+// The pen has its own clock. A new pen drawing can reuse the last full-size
+// surface buffers when neither the view, the pose nor the paint changed.
+export function createPaintSchedule(){
+  let previous,settled=false
+  return function schedule(drawing,asleep,force){
+    const samePose=!drawing.update||(settled&&asleep)
+    const reuse=!force&&samePose&&!drawing.publishCamera&&!drawing.redraw&&
+      drawing.wash.base===previous?.wash.base&&drawing.wash.motion===previous?.wash.motion
+    // A body can fall asleep between pose beats. Publish its last rotation
+    // once before treating subsequent pose ticks as duplicates.
+    settled=asleep&&(drawing.poseChanged||settled)
+    const duplicate=reuse&&drawing.ink===previous.ink
+    previous=drawing
+    return duplicate?'hold':reuse?'ink':'all'
+  }
+}
+
 // Absolute exposure boundaries give the same drawing on a seek or a dropped
 // display frame. An unbound rig or a zero hold samples continuous motion.
 export function characterTime(seconds,settings){

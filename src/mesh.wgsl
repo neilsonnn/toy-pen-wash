@@ -82,11 +82,14 @@ fn deform(v: MeshVertex,face:u32) -> Vertex {
   }
   // Street geometry uses drawing units, the walkers use metres.
   let pigmentScale=select(frame.optics.z,frame.mode.w,draw.params.x>.5);
-  let p=rest*pigmentScale;
-  let bow=sin(27.*p.yzx+sin(p.zxy*34.))*0.79 + cos(p.zxy*57.+sin(85.*p.xyz))*.39;
-  let rake=sin(149.*p.yzx+.74*cos(p.zxy*94.))*.18 + cos(314.*p.xyz)*.062;
-  let warp=frame.optics.y*.0011/pigmentScale;
-  var pos=vec4f(rest+(bow+rake)*warp,1.);
+  var pos=vec4f(rest,1.);
+  if(frame.optics.y!=0.){
+    let p=rest*pigmentScale;
+    let bow=sin(27.*p.yzx+sin(p.zxy*34.))*0.79 + cos(p.zxy*57.+sin(85.*p.xyz))*.39;
+    let rake=sin(149.*p.yzx+.74*cos(p.zxy*94.))*.18 + cos(314.*p.xyz)*.062;
+    let warp=frame.optics.y*.0011/pigmentScale;
+    pos=vec4f(rest+(bow+rake)*warp,1.);
+  }
   var anchor=vec4f(v.piece.xyz,1.);
   var normal=vec4f(v.normal,0.);
   var front=vec4f(0.,0.,1.,0.);
@@ -160,6 +163,7 @@ fn cutDistance(v:Vertex) -> f32 {
   let p=(draw.clipFromWorld*vec4f(v.world,1.)).xyz;
   // Sweep the same bristle path through the depth of the figure so the
   // reverse side of a sleeve cannot peek through the white cut.
+  if(frame.clip.z==0. && frame.clip.w==0.){return min(side,p.y+.5-frame.clip.y);}
   let uv=p.xy+vec2f(.124,.31)*p.x;
   let dry=textureSampleLevel(washMap,washSampler,uv*2.27,0.)-.5;
   let tooth=textureSampleLevel(washMap,washSampler,uv*.91,0.)-.5;

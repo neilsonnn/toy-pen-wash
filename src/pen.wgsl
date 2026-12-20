@@ -62,13 +62,11 @@ fn nibRoll(p:vec2f) -> vec2f {
   return vec2f(noise(p*.048),noise(p.yx*.053+72.))-.5;
 }
 
-fn redraw(p:vec2f,cel:f32,rough:f32,variation:f32,breaks:f32,scrawl:f32,scrawlScale:f32) -> Impression {
-  let shift=fract(vec2f(.75487767,.5698403)*cel);
+fn redraw(p:vec2f,rough:f32,variation:f32,scrawl:f32,scrawlScale:f32) -> Impression {
   let chatter=vec2f(noise(p*.29),noise(p.yx*.32+31.))-.5;
   let roll=nibRoll(p);
   let tooth=hash(floor(p*1.83))-.5;
   let pressure=noise(p*.067+vec2f(8.7,63.2))-.5;
-  let skip=penContact(p+shift*683.,breaks);
   // Scale the length of a bend along the drawing. Keep tooth, pressure,
   // lifts and the fine roughness of the nib at their original size.
   let q=p/scrawlScale;
@@ -81,5 +79,5 @@ fn redraw(p:vec2f,cel:f32,rough:f32,variation:f32,breaks:f32,scrawl:f32,scrawlSc
   }
   let load=1.02+.47*variation*pressure+rough*(.34*roll.x+.13*tooth+.13*chatter.y);
   let echo=scrawl*scrawl*.24*smoothstep(.02,.44,pressure+.5*sway.y);
-  return Impression(offset,vec2f(1.46,1.7)+sway*4.7+chatter,skip*load,min(.52,echo));
+  return Impression(offset,vec2f(1.46,1.7)+sway*4.7+chatter,load,min(.52,echo));
 }
