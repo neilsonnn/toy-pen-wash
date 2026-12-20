@@ -39,6 +39,9 @@ class Builder:
     def __init__(self):
         self.chunks = defaultdict(lambda: ([], [], []))
         self.joints = []
+        self.pivots = {}
+        self.correctives = {}
+        self.compression = {}
 
     def joint(self, name, parent, p, q):
         """Register an accessory joint with a pinned root and a free tip."""
@@ -151,7 +154,7 @@ class Builder:
                     groups[name].add([i],weight,'REPLACE')
 
 
-def armature(name, extra):
+def armature(name, body):
     data = bpy.data.armatures.new(name)
     rig = bpy.data.objects.new(name,data)
     bpy.context.collection.objects.link(rig)
@@ -160,6 +163,7 @@ def armature(name, extra):
     data.display_type = 'STICK'
     bpy.ops.object.mode_set(mode='EDIT')
     def joint(name,parent,p,q):
+        p,q = body.pivots.get(name,(p,q))
         b = data.edit_bones.new(name)
         b.head,b.tail = xyz(p),xyz(q)
         if parent:
@@ -177,9 +181,39 @@ def armature(name, extra):
         joint('Arm'+side,'Chest',(s*.181,1.355,0),(s*.245,1.065,-.028))
         joint('Forearm'+side,'Arm'+side,(s*.245,1.065,-.028),(s*.24,.817,.045))
         joint('Hand'+side,'Forearm'+side,(s*.24,.817,.045),(s*.235,.666,.072))
-    for spec in extra:
+    for spec in body.joints:
         joint(*spec)
+    for helper, target in body.correctives.items():
+        source = data.edit_bones[target]
+        bone = data.edit_bones.new(helper)
+        bone.parent = source.parent
+        bone.head, bone.tail, bone.roll = source.head, source.tail, source.roll
+    for name,(parent,_,_) in body.compression.items():
+        source = data.edit_bones[parent]
+        bone = data.edit_bones.new(name)
+        bone.parent = source
+        bone.head, bone.tail, bone.roll = source.head, source.tail, source.roll
     bpy.ops.object.mode_set(mode='OBJECT')
+    # Each helper has precisely the source's rest transform. The same half
+    # rotation is evaluated after IK in the real-time rig.
+    for helper, target in body.correctives.items():
+        c = rig.pose.bones[helper].constraints.new('COPY_ROTATION')
+        c.target, c.subtarget = rig, target
+        c.owner_space = c.target_space = 'LOCAL'
+        c.influence = .5
+    for name,(parent,knee,travel) in body.compression.items():
+        # Squeeze the backs of the trousers only in deep flexion.
+        bone = rig.pose.bones[name]
+        direction = bone.bone.matrix_local.to_quaternion().inverted() @ xyz((0,0,travel))
+        for axis, amount in enumerate(direction):
+            if abs(amount) < 1e-6:
+                continue
+            driver = bone.driver_add('location',axis).driver
+            angle = driver.variables.new()
+            angle.name, angle.type = 'angle', 'ROTATION_DIFF'
+            for ref, joint in zip(angle.targets,(knee,rig.pose.bones[knee].parent.name)):
+                ref.id, ref.bone_target = rig, joint
+            driver.expression = f'{amount}*smoothstep(1.76,2.41,angle)'
     return rig
 
 
@@ -188,7 +222,7 @@ def build(name):
     bpy.context.preferences.filepaths.save_version = 0
     body = Builder()
     import_module(name).model(body)
-    rig = armature(name.capitalize(), body.joints)
+    rig = armature(name.capitalize(), body)
     body.bind(rig)
     from cycles_walk import animate
     animate(rig,name)

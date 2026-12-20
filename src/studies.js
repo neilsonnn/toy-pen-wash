@@ -50,7 +50,7 @@ export const studies=[
   {id:'tapedeck',title:'Tapedeck',ref:new URL('../reference/tapedeck.jpg',import.meta.url).href,
     scale:.00145,load:()=>import('./tapedeck.js').then(m=>({create:m.createTapedeck})),paper:'#f0efef',shadowZoom:1.84,pigmentShadows:true,
     figure:light(-10,34,'#90a6eb','#fffefa',.96,.68,.08),
-    style:{cardOrbit:false,cast:1,nib:.8,density:1.09,inkTint:.6,grain:.59,paperPickup:.55,wet:.57,rough:.57,
+    style:{animationRhythm:0,cast:1,nib:.8,density:1.09,inkTint:.6,grain:.59,paperPickup:.55,wet:.57,rough:.57,
       scrawl:.85,warp:.61,breaks:.07,bleed:.46,underwash:.56,registration:.3,
       pooling:.75,backwash:1.5,brushSize:1.3}},
   environment('nightroom','Night room',new URL('../reference/nightroom.jpg',import.meta.url).href,()=>import('./nightroom.js'),{darkSky:true}),
@@ -82,9 +82,9 @@ export function initial(study,playback,sharedPaper) {
   const settings={
     ...(study.sections?{shape:fitMeasurements(study.sections),gaze:'idle'}:{}),
     topology:false,brush:'flat',pooling:.74,brushSize:1,wetBands:1,bristles:1,
-    palette:0,backwash:0,strategy:2,paperOnMesh:true,blank:[],lineOnly:false,coverage:1,repaintMotion:false,
-    ...defaultPlayback,inkVariation:1,viewAware:true,
-    panorama:!!study.worldLight,distortion:0,fisheye:0,framing:1,horizon:0,underwash:.72,registration:.54,scrawl:.57,scrawlScale:1.8,warp:.18,
+    palette:0,backwash:0,strategy:2,paperOnMesh:true,blank:[],lineOnly:false,coverage:1,
+    ...defaultPlayback,viewAware:true,
+    panorama:!!study.worldLight,distortion:0,fisheye:0,framing:1,horizon:0,underwash:.72,scrawl:.57,scrawlScale:1.8,warp:.18,
     linkPaper:false,...(study.paperDefaults??paperDefaults),
     cast:0,world:false,authored:true,cut:0,density:1,pen:'#292530',inkTint:.73,marks:[],radius:36,
     figure:{...(study.figure||study.environment)},environment:{...(study.environment||study.figure)},
@@ -94,8 +94,7 @@ export function initial(study,playback,sharedPaper) {
     settings.opticalScale=.5
     settings.lightWidth=384
   }
-  // Share playback edits across cached scenes. Until Slow physics is
-  // explicitly set, each scene uses its own default.
+  // Share explicit edits while keeping each scene's authored defaults.
   if(playback)share(settings,playback,defaultPlayback)
   if(sharedPaper&&study.paperDefaults)share(settings,sharedPaper,study.paperDefaults)
   return settings

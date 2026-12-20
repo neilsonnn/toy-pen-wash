@@ -66,7 +66,7 @@ export function setPaint(out,settings,study) {
   out[78]=settings.marks.length
   if(out.length>=248){
     const cut=settings.cut??0
-    out.set([1,settings.warp??0,study.scale,settings.salt??0],240)
+    out.set([1,settings.warp??0,study.sceneryScale??study.scale,settings.salt??0],240)
     out.set([Number(settings.authored??true),665+cut,-293+cut,Number(settings.world??false)],244)
   }
   if(out.length>=252){

@@ -79,6 +79,7 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:#faf8f5;colo
   right:calc(var(--right) + 48px);pointer-events:none;
   color:#514653;font:italic 15px Georgia,serif;text-shadow:0 1px 5px white
 }
+#tools.dark .walk-hint{color:#ddd4c5;text-shadow:0 1px 4px #0f0c16}
 #scene-menu span svg{width:100%;max-height:30px}
 #scene-menu span svg:not(.active){display:none}
 #scene-menu>svg{width:13px;color:var(--accent);stroke-width:2}
@@ -123,6 +124,7 @@ body .lil-gui.root.autoPlace{
 }
 body .lil-gui.root>.title{display:none}
 body .lil-gui.root>.children{min-height:0;overscroll-behavior:contain}
+#studio .lil-gui .lil-gui>.title{padding-left:calc(var(--padding) + var(--folder-indent));color:#e5dcd4;font-weight:500}
 
 
 /* The capture frame stays aligned at every point in a wipe, even if the

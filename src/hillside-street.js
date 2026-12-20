@@ -20,15 +20,12 @@ function bloom(x,z){
 const pale=paint('#f4e5dc',{wash:'#f8efe5',washStrength:.96,spec:0,ink:false})
 const salt=wash('#95b8dc',1)
 
-// The paint follows the road mesh and both curbs are built from full
-// kerbstones. Edge wear on the dashed stripe lives on the asphalt.
-export function street(root){
-  const asphalt=paint('#586e92',{region:'set',shadow:'#495984',spec:0,ink:false})
-  const surface=fabric(root,asphalt,106,350,(u,v)=>V((u-.5)*586,0,1480-v*2860))
-  surface.userData.animated=true
+export function asphaltWash(surface,frequency=1){
   // Pooled indigo in the gutter and the lifted streaks left behind
   // by a second pass of a damp flat brush, continuous in road space.
   paintLayers(surface.geometry,(x,y,z)=>{
+    x*=frequency
+    z*=frequency
     const run=z+.048*x+16*bloom(.031*x,.021*z)
     const grit=.18*bloom(x*.099,run*.067)
     const tide=.55*bloom(.019*x,.019*run)+.36*bloom(.036*x,.042*run)+grit
@@ -40,6 +37,15 @@ export function street(root){
   })
   layerColors(surface,'#322d52',.59,'#394774',.11)
   glazeColor(surface,'#282c57',.94)
+}
+
+// The paint follows the road mesh and both curbs are built from full
+// kerbstones. Edge wear on the dashed stripe lives on the asphalt.
+export function street(root){
+  const asphalt=paint('#586e92',{region:'set',shadow:'#495984',spec:0,ink:false})
+  const surface=fabric(root,asphalt,106,350,(u,v)=>V((u-.5)*586,0,1480-v*2860))
+  surface.userData.animated=true
+  asphaltWash(surface)
   for(let z=-682;z<1450;z+=424){
     // The first bit of each painted dash has worn back to a thin tip.
     const width=v=>3.4+3.8*curve(0,.32,v)-.43*cos(v*34)+.44*sin(v*156)

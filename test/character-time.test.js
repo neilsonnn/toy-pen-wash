@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { PerspectiveCamera } from 'three'
 import { advancePhysics,characterTime,createPlayback,exposureAt } from '../src/character-time.js'
 
-const split={cardOrbit:true,animationRhythm:'threes',cameraReink:'fours',cameraRewash:0,washRedraw:24,inkRedraw:4}
+const split={animationRhythm:'threes',cameraReink:'fours',cameraRewash:0,washRedraw:24,inkRedraw:4}
 
 test('free orbit follows the live camera',()=>{
   const camera=new PerspectiveCamera(),clock=createPlayback()
-  const settings={...split,cardOrbit:false}
+  const settings={...split,animationRhythm:0,orbitHold:'objects'}
   for(let f=0;f<=12;f++){
     camera.position.x=f
     const d=clock.sample(f/24,settings,{camera,moved:true})
@@ -50,10 +50,10 @@ test('stuttering changes drawing durations while the clock keeps time',()=>{
 
 for(const rate of [12,24,'vsync'])test('Repaint all at '+rate+' keeps pose, orbit and physics independent',()=>{
   for(const hz of [60,90,120,144]){
-    for(const holdCamera of [false,true]){
+    for(const orbitHold of [0,'objects','locked','camera']){
       const normal=createPlayback(),paint=createPlayback(),camera=new PerspectiveCamera()
-      const settings={...split,holdCamera,holdObjects:true,rotationOnly:true,inkRedraw:0,washRedraw:0}
-      const repaint={...settings,repaintAll:true,repaintRate:rate}
+      const settings={...split,orbitHold,rotationOnly:true,inkRedraw:0,washRedraw:0}
+      const repaint={...settings,repaintAll:rate}
       let last,changes=0
       for(let i=0;i<=hz;i++){
         camera.position.x=i
@@ -83,10 +83,10 @@ for(const rate of [12,24,'vsync'])test('Repaint all at '+rate+' keeps pose, orbi
 
 test('a paint change between held poses does not publish a transform or recapture the orbit',()=>{
   const clock=createPlayback(),camera=new PerspectiveCamera()
-  const settings={...split,holdObjects:true,inkRedraw:0,washRedraw:0}
+  const settings={...split,orbitHold:'objects',inkRedraw:0,washRedraw:0}
   clock.sample(0,settings,{camera})
   camera.position.x=10
-  const next=clock.sample(1/24,{...settings,repaintAll:true,repaintRate:24},{camera,moved:true})
+  const next=clock.sample(1/24,{...settings,repaintAll:24},{camera,moved:true})
   assert.ok(next.present)
   assert.ok(!next.update&&!next.redraw&&!next.poseChanged)
   assert.equal(next.view.position.x,0)
@@ -95,4 +95,29 @@ test('a paint change between held poses does not publish a transform or recaptur
   assert.equal(restored.view.position.x,0)
   assert.equal(restored.ink,0)
   assert.equal(restored.wash.base,0)
+})
+
+test('Poses Off releases every orbit hold and publishes the full physics transform',()=>{
+  const camera=new PerspectiveCamera()
+  for(const orbitHold of ['objects','locked','camera']){
+    const playback=createPlayback()
+    const settings={...split,orbitHold,rotationOnly:true}
+    playback.sample(0,settings,{camera})
+    camera.position.x++
+    const held=playback.sample(1/60,settings,{camera,moved:true})
+    assert.equal(held.time,0)
+    assert.notEqual(held.view.position.x,camera.position.x)
+    settings.animationRhythm=0
+    const live=playback.sample(2/60,settings,{camera,force:true})
+    assert.equal(live.time,2/60)
+    assert.equal(live.view,camera)
+    assert.ok(live.publishCamera)
+    const calls=[]
+    const rig={physics:{step(...args){calls.push(args)}}}
+    const next=playback.sample(3/60,settings,{camera})
+    advancePhysics(rig,1/60,next,settings)
+    assert.deepEqual(calls,[[1/60,true,true,true]])
+    settings.animationRhythm='twos'
+    assert.equal(playback.sample(4/60,settings,{camera,force:true}).time,0)
+  }
 })

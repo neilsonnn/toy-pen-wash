@@ -21,15 +21,12 @@ import './style.css'
 const $=q=>document.querySelector(q)
 const divider=$('#divider')
 const query=new URLSearchParams(location.search)
-const playback={...defaultPlayback}
+const playback={}
 const environmentPaper={}
-delete playback.cardOrbit
 if(query.has('cards')){
   const rhythm=query.get('cards')
-  playback.cardOrbit=rhythm!=='0'
-  playback.holdObjects=playback.cardOrbit
-  playback.cardLock=rhythm==='locked'
-  if(Object.hasOwn(rhythms,rhythm))playback.animationRhythm=rhythm
+  playback.animationRhythm=rhythm==='0'?0:Object.hasOwn(rhythms,rhythm)?rhythm:defaultPlayback.animationRhythm
+  if(rhythm==='locked')playback.orbitHold='locked'
 }
 const aspectOf=study=>study.aspect??1456/816
 let referenceHeight,referenceAspect,recording,reel=false
@@ -133,7 +130,7 @@ function frameView(i,closeup=current.figureEdge!=null){
   turnaround=null
   // Frame the asset in its native lens, then make room for the width
   // of the head or body in narrow portrait windows.
-  if(i&&!views.list[i-1][2])project(true)
+  if(i&&views.list.length&&!views.list[i-1][2])project(true)
   views.set(i,closeup,closeup?figureReserve(current):null)
   portrait=views.solo&&closeup
   project()
@@ -253,8 +250,6 @@ function switchStudy(study,fromReel=false) {
   if(previous){
     settings.strategy=previous.strategy
     settings.paperOnMesh=previous.paperOnMesh
-    settings.repaintMotion=previous.repaintMotion
-    settings.inkVariation=previous.inkVariation
     settings.scrawlScale=previous.scrawlScale
     settings.linkPaper=previous.linkPaper
     if(previous.linkPaper){
@@ -303,7 +298,7 @@ function switchStudy(study,fromReel=false) {
   }
   orbit.update()
   disconnect=scene.connect?.(art,orbit)
-  if(import.meta.env.WALK_ENABLED&&scene.keydown)art.setAttribute('aria-label','WASD or arrows to walk, Shift to run, Space to jump or climb. J to hold hands, K for ragdoll, M for mannequins. Drag to orbit.')
+  if(import.meta.env.WALK_ENABLED&&scene.keydown)art.setAttribute('aria-label','WASD or arrows to walk, Shift to run, Space to jump or climb. J to hold hands, K for ragdoll, M for mannequins. V to change view. Drag to orbit.')
   disposeZoom=installLensZoom(art,orbit,()=>grab?.end())
   if(interaction)grab=grabControls(art,scene,settings,orbit,()=>!reel&&!lifting)
   orbit.saveState()
@@ -370,9 +365,11 @@ function resetStudy(){
   notes?.reset()
   resetBodies()
   const next=initial(current)
-  // Restore the scene-specific default rather than making it a shared override.
-  delete next.cardOrbit
-  delete playback.cardOrbit
+  // Clear shared overrides so each scene gets its own pose and ink defaults.
+  for(const key of Object.keys(defaultPlayback)){
+    delete next[key]
+    delete playback[key]
+  }
   // Preserve object identities bound to the lighting and fit controllers.
   for(const key of ['figure','environment','shape']){
     if(next[key])next[key]=Object.assign(settings[key],next[key])
@@ -480,7 +477,7 @@ window.addEventListener('keydown',e=>{
     arrowright:()=>ui.scene=studies[(i+1)%studies.length].id,
     b:()=>{if(notes||scene.interaction)resetBodies()},d:()=>{if(notes){settings.dark=!settings.dark;change()}},
     g:()=>{settings.vignette=settings.vignette?0:edgeAmount();change()},
-    v:()=>frameView((views.active+1)%(views.list.length+1)),
+    v:()=>frameView((views.active+1)%views.names.length),
     o:ui.toggleTurnaround,
     ',':()=>stepFrame(-1),'.':()=>stepFrame(1),
     '[':()=>{stopTurnaround();orbit.rotateLeft(Math.PI/12)},
@@ -623,11 +620,15 @@ function animate(now){
 }
 // The experiment is addressable by hash only. Keep it out of both
 // selectors, gallery shortcuts, preloads and the public reel.
-const walk=import.meta.env.WALK_ENABLED&&{
-  id:'walk',title:'Walk',load:()=>import('./walk.js').then(m=>m.loadWalk())
-}
+const locations=import.meta.env.WALK_ENABLED&&{Moonlight:'walk',Hillside:'walk-hillside',Neon:'walk-neon'}
+// Keep the compile-time guard directly on the lazy import so Vite never
+// resolves the sibling GASP project during a public build.
+const walks=import.meta.env.WALK_ENABLED&&Object.values(locations).map(id=>({
+  id,title:'Walk',locations,load:()=>import('./walk.js').then(m=>m.loadWalk(id))
+}))
 function studyFor(id){
-  if(id==='walk'&&walk)return walk
+  const walk=walks&&walks.find(study=>study.id===id)
+  if(walk)return walk
   // Preserve existing links when a scene is renamed.
   if(id==='boss')id='smoker'
   if(id==='audio')id='tapedeck'

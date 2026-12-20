@@ -6,7 +6,7 @@ import {createPlayback} from '../src/character-time.js'
 test('Tapedeck holds machinery on threes while the view follows every frame',async()=>{
   const study=await loadStudy(studies.find(s=>s.id==='tapedeck'))
   const {scene,camera,update}=study.create()
-  const settings={...initial(study),repaintAll:true,repaintRate:24},clock=createPlayback(),parts=[]
+  const settings={...initial(study),repaintAll:24},clock=createPlayback(),parts=[]
   scene.traverse(o=>{if(o.userData.animated)parts.push(o)})
   assert.ok(parts.length)
   let previous
@@ -38,4 +38,23 @@ test('Smoker slowly heats and cools only the ember once per loop',async()=>{
   assert.equal(heat(5.5),hot)
   assert.ok(hot>heat(7)&&heat(7)>cold)
   for(const t of [9.5,11,loopSeconds])assert.equal(heat(t),cold)
+})
+
+test('shared Animation controls respect scene defaults and explicit Off values',()=>{
+  const playback={}
+  const cornell=initial(studies[0],playback)
+  const tape=initial(studies.find(s=>s.id==='tapedeck'),playback)
+  assert.equal(cornell.animationRhythm,'threes')
+  assert.equal(tape.animationRhythm,0)
+  assert.notEqual(cornell.registration,tape.registration)
+  cornell.animationRhythm='fours'
+  assert.equal(tape.animationRhythm,'fours')
+  tape.animationRhythm=0
+  tape.registration=0
+  tape.repaintAll=12
+  assert.equal(cornell.animationRhythm,0)
+  assert.equal(cornell.registration,0)
+  assert.equal(cornell.repaintAll,12)
+  cornell.repaintAll=0
+  assert.equal(tape.repaintAll,0)
 })

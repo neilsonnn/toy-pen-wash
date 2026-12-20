@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OrthographicCamera, PerspectiveCamera } from 'three'
+import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { makeTurnaround } from '../src/views.js'
+import { makeTurnaround, makeViews } from '../src/views.js'
 
 for(const camera of [new OrthographicCamera(),new PerspectiveCamera()]){
   test(camera.type+' turnaround sways about the chosen angle without drifting',()=>{
@@ -31,3 +31,21 @@ for(const camera of [new OrthographicCamera(),new PerspectiveCamera()]){
     assert.deepEqual(orbit.target,target)
   })
 }
+
+test('Walk switches angles around the current target without resetting zoom',()=>{
+  const camera=new OrthographicCamera()
+  const orbit=new OrbitControls(camera)
+  orbit.target.set(7,1,4)
+  camera.zoom=1.8
+  const target=orbit.target.clone()
+  const angles={Isometric:new Vector3(5.5,5.5,5.5),'Low angle':new Vector3(2.4,3.2,9)}
+  const views=makeViews({scene:{children:[]},angles},'walk',orbit)
+  for(const index of [0,1,0]){
+    views.set(index)
+    assert.equal(views.active,index)
+    assert.equal(views.solo,false)
+    assert.ok(camera.position.clone().sub(target).distanceTo(angles[views.names[index]])<1e-9)
+    assert.equal(camera.zoom,1.8)
+    assert.deepEqual(orbit.target,target)
+  }
+})

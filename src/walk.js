@@ -1,5 +1,7 @@
-import {Scene, OrthographicCamera, Vector3, Mesh, PlaneGeometry} from 'three'
+import {Scene, OrthographicCamera, PerspectiveCamera, Vector3} from 'three'
 import {cornellBall,cornellBlock} from './cornell.js'
+import {fabric} from './hillside-kit.js'
+import {asphaltWash} from './hillside-street.js'
 import {paint} from './paint.js'
 import {light} from './studies.js'
 import womanSheet from './walkers/sandals.jpg'
@@ -7,6 +9,7 @@ import manSheet from './walkers/orange-shirt.jpg'
 import {loadWalker} from './walk-avatar.js'
 import {loadMannequin} from '@gasp/mannequin/assets.ts'
 import {walkPhysics} from './walk-physics.js'
+import {bindCorrectives,bindHandClearance} from './walk-correctives.js'
 import {makeHandhold} from './walk-hands.js'
 import {dragCompanion} from './walk-ragdoll.js'
 import sandals from './walkers/woman.glb?url'
@@ -94,48 +97,94 @@ function controls(art){
   }
 }
 
-export async function loadWalk(){
-  const live=await createWalk()
-  return {create:()=>live,ref:womanSheet,sheets:{Woman:womanSheet,Man:manSheet},scale:.67,paper:'#fffdf8',
-    figure:light(-42,52,'#897d9e','#fff8de',.76,.8,.035),
-    environment:light(-42,52,'#a59eb9','#fff7e5',.5,.8,.02),
-    style:{sheet:womanSheet,mannequins:false,holdHands:true,ragdoll:false,moveSpeed:.75,cast:1,
-      nib:.7,grain:.47,wet:.75,salt:.65,rough:.53,bleed:.53,breaks:.19,inkTint:.74,warp:.16,registration:.26}}
+export async function loadWalk(id){
+  const hillside=id==='walk-hillside'
+  const street=hillside?await import('./hillside.js'):id==='walk-neon'?await import('./neon.js'):null
+  const live=await createWalk(street,hillside)
+  const key=street?light(...street.lighting):light(-118,43,'#5b6689','#d4edff',.92,.8,.06)
+  return {create:()=>live,ref:womanSheet,sheets:{Woman:womanSheet,Man:manSheet},
+    scale:.67,sceneryScale:street?.scale,paper:street?.paper??'#111729',darkSky:!hillside,worldLight:!!street,
+    figure:key,environment:key,
+    style:{sheet:womanSheet,mannequins:false,holdHands:true,ragdoll:false,moveSpeed:.75,
+      nib:.78,grain:.82,wet:.94,salt:.58,rough:.7,bleed:.76,breaks:.21,inkTint:.74,warp:.08,registration:.22,
+      paperPickup:.4,brushSize:1.67,backwash:.69,...street?.style,cast:1}}
 }
 
-async function createWalk(){
-  const scene=new Scene()
-  const target=new Vector3(.2,2.35,-1.5)
-  const h=7.45,w=h*1456/816
-  const camera=new OrthographicCamera(-w,w,h,-h,.035,65)
-  // Equal axis foreshortening. Orbit and zoom stay available for close-ups.
-  camera.position.setScalar(5.5).add(target)
-  camera.lookAt(target)
-  const paper=paint('#fffcf6',{region:'set',spec:0,seamInk:0})
-  const washOnly=paint('#fffcf6',{region:'set',spec:0,ink:false})
+function moonlight(scene){
+  // One broad wash over the whole stage, with Hillside's asphalt pigments.
+  const asphalt=paint('#516589',{region:'set',shadow:'#384669',ink:false,spec:0,seamInk:0})
+  const ground=fabric(scene,asphalt,224,224,(u,v)=>new Vector3((u-.5)*20,0,(.5-v)*20))
+  ground.scale.setScalar(8)
+  ground.position.y=-.002
+  asphaltWash(ground,96)
+  const plaster=paint('#fff2db',{region:'set',spec:.07,seamInk:0})
+  const vermilion=paint('#b3412c',{region:'set',spec:.08})
+  const green=paint('#24765d',{region:'set',spec:.08})
   blocks.forEach(({x,z,width,depth,height},i)=>{
-    const {mesh}=cornellBlock('Block '+(i+1),[width,height,depth],[x,height/2,z],0,i===3?washOnly:paper)
+    const material=i===1?vermilion:i===2?green:plaster
+    const {mesh}=cornellBlock('Block '+(i+1),[width,height,depth],[x,height/2,z],0,material)
     scene.add(mesh)
   })
   const balls=[
     cornellBall(.44,[-5.25,blocks[0].height+.44,-.27]),
-    cornellBall(.56,[2.65,.56,1.9],{ink:false}),
+    cornellBall(.56,[3.65,.56,1.9]),
     cornellBall(1.92,[1.1,1.92,-11.75])
   ]
   for(const {mesh} of balls)scene.add(mesh)
+  return {obstacles:blocks,balls}
+}
+
+function streetLevel(scene,street,hillside){
+  const level=street.default()
+  // Convert the original drawing units to metres and put the roadway at
+  // the controller's floor. Keep the animated skyline in the same frame.
+  const [units,x,y,z,curb,north,south]=hillside?[46,-72,0,124,185,-750,1080]:[40,0,-1,95,219,-766,460]
+  level.scene.scale.setScalar(1/units)
+  level.scene.position.set(-x/units,-y/units,-z/units)
+  scene.add(level.scene)
+  const obstacles=[]
+  function solid(cx,cz,width,depth,height){
+    obstacles.push({x:(cx-x)/units,z:(cz-z)/units,width:width/units,depth:depth/units,height:height/units})
+  }
+  // Bound the playable strip at the curbs and the ends of the model.
+  for(const side of [-1,1])solid(side*(curb+20),(north+south)/2,40,south-north+80,320)
+  for(const end of [north-20,south+20])solid(0,end,curb*2,40,320)
+  if(hillside)solid(-146,-307,76,152,75) // parked car
+  else solid(-177,-16,97,150,320) // raised plinth and utility pole
+  return {obstacles,update:level.update}
+}
+
+async function createWalk(street,hillside){
+  const scene=new Scene()
+  const target=new Vector3(.09,.91,-.42)
+  const h=1.38,w=h*1456/816
+  const camera=street?new PerspectiveCamera(hillside?72:80,1456/816,.04,200):new OrthographicCamera(-w,w,h,-h,.035,65)
+  const angles=street?
+    {Street:new Vector3(.36,hillside?-.17:-.68,2.65),'High angle':new Vector3(1.8,1.8,1.8)}:
+    {Isometric:new Vector3(5.5,5.5,5.5),'Low angle':new Vector3(2.4,3.2,9)}
+  camera.position.copy(Object.values(angles)[0]).add(target)
+  camera.lookAt(target)
+  const level=street?streetLevel(scene,street,hillside):moonlight(scene)
   const pack=loadMannequin()
-  const world=await walkPhysics(blocks,balls)
+  const world=await walkPhysics(level.obstacles,level.balls)
   const [woman,man]=await Promise.all([
     loadWalker(sandals,pack,1.72,'neutral',world.probe),loadWalker(loafers,pack,1.81,'relaxed',world.probe)
   ])
-  const ground=new Mesh(new PlaneGeometry(160,160),paper)
-  ground.rotation.x=-Math.PI/2
-  ground.position.y=-.002
-  ground.name='Paper pavement'
-  scene.add(woman.root,man.root,woman.mannequin,man.mannequin,ground)
+  scene.add(woman.root,man.root,woman.mannequin,man.mannequin)
+  const clearHands=bindHandClearance(woman.root)
+  const correctPose=bindCorrectives(woman.root)
   const grips=[makeHandhold(woman.root,man.root),makeHandhold(woman.mannequin,man.mannequin,true)]
   const sizes=(await pack).npc?.ragdoll.bodies
   let orbit,input,pose,holding,doll,accumulator=0
+  const tracked=new Vector3(),travel=new Vector3()
+  // Frame the pair while they're together. Stay with the player if they split.
+  function followPoint(out){
+    const lead=world.player.position
+    if(doll)return out.copy(lead)
+    out.subVectors(world.follower.position,lead).multiplyScalar(.5)
+    out.y=0
+    return out.clampLength(0,.55).add(lead)
+  }
   function setRagdoll(enabled){
     if(!!doll===!!enabled)return
     pose=undefined
@@ -149,7 +198,9 @@ async function createWalk(){
   }
   function reset(){
     setRagdoll(false)
+    orbit?.reset()
     world.reset()
+    followPoint(tracked)
     pose=undefined
     accumulator=0
     woman.reset(world.player)
@@ -160,9 +211,9 @@ async function createWalk(){
   function connect(art,controls3d){
     orbit=controls3d
     orbit.zoomToCursor=true
-    orbit.minZoom=.48
-    orbit.maxZoom=14
-    orbit.maxPolarAngle=Math.PI/2
+    orbit.minZoom=.16
+    orbit.maxZoom=5
+    orbit.maxPolarAngle=street?Math.PI/2+.22:Math.PI/2
     input=controls(art)
     return ()=>input.close()
   }
@@ -175,20 +226,36 @@ async function createWalk(){
       if(!doll)man.advance(world.follower,step,world.player)
       accumulator-=step
     }
+    // Move camera and pivot together to preserve manual orbit, pan and zoom.
+    followPoint(travel).sub(tracked).multiplyScalar(1-Math.exp(-15*elapsed))
+    if(travel.lengthSq()>1e-9){
+      orbit.target.add(travel)
+      orbit.object.position.add(travel)
+      tracked.add(travel)
+      orbit.update()
+    }
   }
   function update(time,dt,settings){
     setRagdoll(settings.ragdoll)
     const redraw=time!==pose||holding!==settings.holdHands
-    if(redraw)world.drawBalls()
+    if(redraw){
+      world.drawBalls()
+      level.update?.(time)
+    }
     for(const walker of [woman,man]){
       if(redraw)walker.draw()
       walker.root.visible=!settings.mannequins
       walker.mannequin.visible=settings.mannequins
     }
     holding=settings.holdHands
-    if((holding||doll)&&redraw)for(const grip of grips)grip.draw(doll?.pin)
+    if(redraw){
+      const elapsed=pose==null?0:Math.max(0,time-pose)
+      for(const grip of grips)grip.draw(doll?.pin,elapsed,holding)
+      clearHands(grips[0].joinedArm)
+      correctPose()
+    }
     pose=time
   }
-  return {scene,camera,target,minAspect:1.30,shadowFocus:target,connect,tick,update,reset,
+  return {scene,camera,target,angles,minAspect:.74,minCameraHeight:street?.18:undefined,shadowFocus:tracked,connect,tick,update,reset,
     keydown:event=>input.keydown(event)}
 }

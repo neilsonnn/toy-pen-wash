@@ -158,10 +158,10 @@ export function createTapedeck(){
   const wind=reel(transport,takeup,110,.811,true)
   thread(transport)
   batchHardware(rig)
-  // Hold only the machinery on threes. Slow physics already samples
-  // the incoming time when a pose rhythm is explicitly enabled.
+  // With Poses off, only the machinery steps on threes.
+  // Otherwise the incoming time already follows the selected rhythm.
   function update(seconds,dt,settings){
-    const time=settings?.cardOrbit?seconds:exposureAt(seconds,'threes').time
+    const time=settings?.animationRhythm?seconds:exposureAt(seconds,'threes').time
     const distance=tau*takeup[2]*time/8
     feed(distance)
     wind(distance)

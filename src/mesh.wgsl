@@ -80,10 +80,12 @@ fn deform(v: MeshVertex,face:u32) -> Vertex {
     }
     rest=v.axis+(v.position-v.axis)*((1.-draw.params.y)*pressure);
   }
-  let p=rest*frame.optics.z;
+  // Street geometry uses drawing units, the walkers use metres.
+  let pigmentScale=select(frame.optics.z,frame.mode.w,draw.params.x>.5);
+  let p=rest*pigmentScale;
   let bow=sin(27.*p.yzx+sin(p.zxy*34.))*0.79 + cos(p.zxy*57.+sin(85.*p.xyz))*.39;
   let rake=sin(149.*p.yzx+.74*cos(p.zxy*94.))*.18 + cos(314.*p.xyz)*.062;
-  let warp=frame.optics.y*.0011/frame.optics.z;
+  let warp=frame.optics.y*.0011/pigmentScale;
   var pos=vec4f(rest+(bow+rake)*warp,1.);
   var anchor=vec4f(v.piece.xyz,1.);
   var normal=vec4f(v.normal,0.);
@@ -130,9 +132,10 @@ fn deform(v: MeshVertex,face:u32) -> Vertex {
   result.anchor=vec4f(origin.xy,origin.w,v.piece.w);
   result.undertone=v.undertone;
   result.layers=v.layers;
-  result.span=v.span*frame.mode.w;
-  result.center=v.piece.xyz;
-  result.rest=v.position;
+  let localScale=pigmentScale/frame.mode.w;
+  result.span=v.span*pigmentScale;
+  result.center=v.piece.xyz*localScale;
+  result.rest=v.position*localScale;
   result.axis=v.normal;
   result.world=world.xyz;
   result.uv=vec2f(v.uv.x,1.-v.uv.y);

@@ -47,7 +47,11 @@ function arm(root,left,source){
     lengthA=shoulder.distanceTo(elbow)
     lengthB=elbow.distanceTo(wrist)
   }
-  function solve(point,face,forward){
+  const baseUpper=q(),baseLower=q(),baseHand=q()
+  function solve(point,face,forward,weight){
+    baseUpper.copy(upper.quaternion)
+    baseLower.copy(lower.quaternion)
+    baseHand.copy(hand.quaternion)
     // Meet palm to palm, leaving space between wrist centres. Each elbow
     // folds down and back on its own side of the span.
     alongPalm.subVectors(point,shoulder).normalize()
@@ -63,7 +67,12 @@ function arm(root,left,source){
     aim(lower,hand,wrist)
     palmFrame(alongPalm,face,orientation).multiply(rest)
     hand.quaternion.copy(lower.getWorldQuaternion(parent).invert()).multiply(orientation)
-    hand.updateMatrixWorld(true)
+    if(weight<1){
+      upper.quaternion.slerp(baseUpper,1-weight)
+      lower.quaternion.slerp(baseLower,1-weight)
+      hand.quaternion.slerp(baseHand,1-weight)
+      upper.updateMatrixWorld(true)
+    }else hand.updateMatrixWorld(true)
   }
   return {left,upper,shoulder,measure,solve,
     get reach(){return (lengthA+lengthB)*.995+grip},
@@ -90,11 +99,11 @@ function arms(root,source){
     else if(!choice||Math.abs(side)>.16)choice=side>0?left:right
     return choice
   }
-  function lean(outward,amount){
+  function lean(active,outward,amount){
     // A final reach on a ledge comes from the waist. The planted feet and
     // the lengths of both arms stay fixed.
     spine.getWorldPosition(joint)
-    bend.subVectors(choice.shoulder,joint).cross(outward)
+    bend.subVectors(active.shoulder,joint).cross(outward)
     const lever=bend.length()
     if(lever<.01)return
     const angle=Math.max(-.32,Math.min(.32,amount/lever))
@@ -109,20 +118,33 @@ function arms(root,source){
 export function makeHandhold(a,b,source=false){
   const first=arms(a,source),second=arms(b,source)
   const span=v(),point=v(),normal=v(),sag=v()
-  function draw(pin){
+  let l,r,strength=0
+  function draw(pin,elapsed=0,holding=true){
     first.measure()
     second.measure()
-    const l=first.near(second,pin?.leadLeft),r=second.near(first,pin?.trailLeft)
+    const lead=first.near(second,pin?.leadLeft),trail=second.near(first,pin?.trailLeft)
+    const gap=lead.shoulder.distanceTo(trail.shoulder)
+    const reachable=holding&&gap>.01&&gap<=lead.reach+trail.reach+.52
+    // Release into the animated pose before reaching with the opposite
+    // hands. A ragdoll pin is a physical constraint and must stay locked.
+    if(pin||!l){
+      l=lead
+      r=trail
+      strength=pin||reachable?1:0
+    }else if(!reachable||lead!==l||trail!==r){
+      strength=Math.max(0,strength-elapsed/.25)
+    }else strength=Math.min(1,strength+elapsed/.32)
+    if(!strength){l=lead;r=trail;return}
+    const weight=strength*strength*(3-2*strength)
     span.subVectors(r.shoulder,l.shoulder)
     const length=l.reach+r.reach
     let distance=span.length()
-    if(!pin&&(distance<.01||distance>length+.52))return
     if(distance<.001){span.set(1,0,0);distance=.001}
     span.normalize()
     if(!pin&&distance>length){
-      const reach=(distance-length)*.55
-      first.lean(span,reach)
-      second.lean(span,-reach)
+      const reach=(distance-length)*.55*weight
+      first.lean(l,span,reach)
+      second.lean(r,span,-reach)
       distance=span.subVectors(r.shoulder,l.shoulder).length()
       span.normalize()
     }
@@ -168,9 +190,12 @@ export function makeHandhold(a,b,source=false){
       point.lerpVectors(l.shoulder,r.shoulder,l.reach/length)
         .addScaledVector(sag,(.9+.08*extension)*Math.min(l.reach,r.reach)*slack)
     }
-    l.solve(point,normal,first.forward)
-    r.solve(point,normal.negate(),second.forward)
+    l.solve(point,normal,first.forward,weight)
+    r.solve(point,normal.negate(),second.forward,weight)
     return point
   }
-  return {draw,reset(){first.reset();second.reset()}}
+  return {draw,
+    get joinedArm(){return strength===1?l.upper:null},
+    reset(){l=r=null;strength=0;first.reset();second.reset()}
+  }
 }

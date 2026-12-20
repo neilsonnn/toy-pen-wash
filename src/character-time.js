@@ -2,8 +2,9 @@ import { defaultInkRedraw, defaultRedraw, frameAt, timelineFps, washExposure, wa
 
 export const defaultCharacterTiming={headFrames:2,handFrames:3,eyeFrames:2}
 export const defaultPlayback={
-  ...defaultCharacterTiming,repaintAll:false,repaintRate:24,cardOrbit:true,rotationOnly:true,cardLock:false,animationRhythm:'threes',
-  holdCamera:false,holdObjects:true,cameraReink:'fours',cameraRewash:0,washRedraw:defaultRedraw,inkRedraw:defaultInkRedraw,redrawOffset:6
+  ...defaultCharacterTiming,animationRhythm:'threes',rotationOnly:true,orbitHold:'objects',
+  repaintAll:0,cameraReink:'fours',cameraRewash:0,washRedraw:defaultRedraw,inkRedraw:defaultInkRedraw,
+  repaintMotion:false,redrawOffset:6,registration:.54,inkVariation:1
 }
 
 // Each entry is the duration of one drawing. Repeating a pattern advances
@@ -64,10 +65,11 @@ export function createPlayback(){
   return {
     get pending(){return !!(held.pending||inkView.pending||washView.pending)},
     sample(seconds,settings,{force=false,moved=false,viewSeconds=seconds,camera}={}){
-      const {cardOrbit,animationRhythm,holdCamera=false,cameraReink,cameraRewash,washRedraw,inkRedraw}=settings
-      const pose=cardOrbit?exposureAt(seconds,animationRhythm):null
+      const {animationRhythm,orbitHold,cameraReink,cameraRewash,washRedraw,inkRedraw}=settings
+      const pose=animationRhythm?exposureAt(seconds,animationRhythm):null
       const time=pose?.time??seconds
-      const holdView=holdCamera||(cardOrbit&&settings.holdObjects)
+      const holdView=!!(animationRhythm&&orbitHold)
+      const holdCamera=holdView&&orbitHold==='camera'
       const stepped=sampleView(held,holdView&&animationRhythm,viewSeconds,camera,moved,force)
       const publishCamera=force||lastTime==null||(holdCamera?stepped:moved)
       const visible=holdCamera?held.view:camera
@@ -75,7 +77,7 @@ export function createPlayback(){
       const rewash=sampleView(washView,cameraRewash,viewSeconds,visible,holdCamera?stepped:moved,force)
       if(reink)inkId++
       if(rewash)washId++
-      const redraw=!cardOrbit||force||lastTime==null||(holdView?stepped:reink||rewash)
+      const redraw=!animationRhythm||force||lastTime==null||(holdView?stepped:reink||rewash)
       // A new camera drawing can fall between poses. Do not publish
       // a new simulated transform just because the view changed.
       const poseChanged=force||time!==lastTime
@@ -85,9 +87,9 @@ export function createPlayback(){
       // Only change pigment and ink seeds. The renderer uses redraw to
       // capture a held camera, so a new wash must never set that flag.
       if(settings.repaintAll){
-        const cel=settings.repaintRate==='vsync'
+        const cel=settings.repaintAll==='vsync'
           ? (paintCel??0)+Number(seconds!==paintTime)
-          : Math.floor(seconds*settings.repaintRate+1e-8)
+          : Math.floor(seconds*settings.repaintAll+1e-8)
         const present=update||publishCamera||cel!==paintCel
         paintTime=seconds
         paintCel=cel
@@ -115,7 +117,7 @@ export function createPlayback(){
 export function advancePhysics(rig,dt,drawing,settings,inspect=false){
   if(!rig?.physics)return false
   const rotation=drawing.poseChanged||inspect
-  const rotationOnly=settings.cardOrbit&&settings.rotationOnly
+  const rotationOnly=!!settings.animationRhythm&&settings.rotationOnly
   const continuous=rotation||rotationOnly
   const active=rig.active!==false
   if(active||rotation)rig.physics.step(active?dt:0,rotation,continuous,continuous)
@@ -126,7 +128,7 @@ export function advancePhysics(rig,dt,drawing,settings,inspect=false){
 // Absolute exposure boundaries give the same drawing on a seek or a dropped
 // display frame. An unbound rig or a zero hold samples continuous motion.
 export function characterTime(seconds,settings){
-  if(settings?.cardOrbit){
+  if(settings?.animationRhythm){
     const {time}=exposureAt(seconds,settings.animationRhythm)
     return {body:time,hand:time,eyes:time}
   }

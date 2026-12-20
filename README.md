@@ -25,11 +25,13 @@ Run `npm test` to check the engine or `npm run build` to generate the static gal
 
 Walk is a local experiment, hidden from both scene selectors and excluded from production builds. The scene and its custom Blender characters live here. The GASP runtime and motion data stay in a separate sibling checkout at `../gasp-ts`.
 
-If you have that checkout with `dist/mannequin/embedded-assets.js` built, set `PEN_WASH_WALK=1` in the ignored `.env.local` file here. Restart `npm run dev` and open [Walk](http://127.0.0.1:5327/#walk) directly. Keep this dev server on localhost because it serves the sibling files. Use **WASD** to walk, **Shift** to run and **Space** to jump or climb.
+If you have that checkout with `dist/mannequin/embedded-assets.js` built, set `PEN_WASH_WALK=1` in the ignored `.env.local` file here. Restart `npm run dev` and open [Walk](http://127.0.0.1:5327/#walk) directly. Keep this dev server on localhost because it serves the sibling files. Use **WASD** to walk, **Shift** to run and **Space** to jump or climb. Press **J** to hold or release hands and **K** to toggle the companion ragdoll.
+
+In Walk, **Settings → Location** switches between [Moonlight](http://127.0.0.1:5327/#walk), [Hillside Walk](http://127.0.0.1:5327/#walk-hillside) and [Neon Walk](http://127.0.0.1:5327/#walk-neon). The streets keep their gallery lenses and let you walk along the road between the curbs. Press **V** or use **Settings → View** to change angles without losing your zoom or position. Moonlight has **Isometric** and **Low angle**. The streets have **Street** and **High angle**.
 
 ## Compare a drawing
 
-Tap the handwritten name in the upper left to choose a scene. The comparison slider sits at the top between the scene menu and **Reset view**. The sliders icon in the upper right opens **Settings**, where you can toggle **Slow physics**. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.
+Tap the handwritten name in the upper left to choose a scene. The comparison slider sits at the top between the scene menu and **Reset view**. The sliders icon in the upper right opens **Settings**, where **Animation → Poses** sets the motion rhythm. The live scene fills the window. The camera keeps each original composition centered and shows more of the 3D scene wherever the window extends beyond that frame.
 
 - In any study with a reference painting, press **R** or move **Reference** to reveal the original from the left. In Cornell, move **Linework** to see the ink drawing of the moving solids. Drag the divider to move the split. You can orbit, pan and zoom from either side. Pinching or scrolling changes lens zoom from the current position, even in Hillside. The reference scales with lens zoom and stays centered during orbit. Views start and reset at 1× on all devices. Click the circular **Reset view** arrow or press **0** to restore the camera without changing the split.
 - With the divider focused, use the left and right arrows for 1% steps or hold **Shift** for 10%. **Home** hides the original and **End** reveals it in full.
@@ -70,7 +72,7 @@ Touch devices start with reflection and refraction enabled at 50% optical resolu
 
 Press **R** to compare a landmark, then **L** to inspect its linework. Drag across the roofs or window frames to see how the drawing separates in depth. Hillside defaults to a curved road and bowed buildings. Turn off **Settings → Camera → Hillside lens** to try the equidistant projection. **Fisheye diagonal (°)** sets the full corner-to-corner angle at 1× zoom. The environment scenes support up to 300° using six views above 150°. For a flat projection, set the angle to zero. Try **Straight lens** and **Study lens** from the same position. Press **0** to return to the starting viewpoint.
 
-The scenes use world dimensions for buildings, furniture and props. The [lens](src/lens.js) bends the view after projection, so a change of viewpoint reveals the sides of the same objects. The [drawing kit](src/drawing-kit.js) sweeps ink along paths and groups fixed geometry by pigment. Repeated details such as leaves, windows and roof equipment are generated from patterns. Moving parts retain their own transforms and follow the **Poses** setting. With **Hold whole camera** enabled, foreground and distant objects share a viewpoint throughout each hold.
+The scenes use world dimensions for buildings, furniture and props. The [lens](src/lens.js) bends the view after projection, so a change of viewpoint reveals the sides of the same objects. The [drawing kit](src/drawing-kit.js) sweeps ink along paths and groups fixed geometry by pigment. Repeated details such as leaves, windows and roof equipment are generated from patterns. Moving parts retain their own transforms and follow the **Poses** setting. With **Orbit hold → Whole camera** selected, foreground and distant objects share a viewpoint throughout each hold.
 
 Use `paint('#faf8f3', {wash:'#91adcf'})` to carry a single watercolor wash across several surfaces. Matching washes share one broad stroke across the sheet, with fine granulation anchored in world space. The shade can run across a building and its trim without restarting at the corners. Use `washStrength` between 0 and 1 to let local shading through. Full strength preserves ink, cast shadows and intentional glazes.
 
@@ -118,19 +120,16 @@ In **Cornell box → Demonstrate**, choose **Linework**, **Underpainting**, **On
 
 ## Watercolor and motion
 
-Enable **Settings → Repaint all** to refresh the ink and watercolor together. Choose **12 fps**, **24 fps** (default) or **VSync** (every browser animation frame during playback). Camera orbit, object transforms, pose holds and physics keep their usual timing. Turn it off to restore independent line and wash timing.
+**Settings → Animation** keeps **Play**, **Poses** and **Repaint all** at the top. Expand **Motion & orbit**, **Redraw timing**, **Offsets & pressure** or **Frame stepping** for finer control. The panel hides sections that don’t apply to the current settings. Edits carry across scenes. **Reset scene** clears shared animation edits and restores each scene’s defaults.
 
-In **Settings → Animation**, **Line redraw** defaults to every 4 frames and **Wash redraw** defaults to **Off**. At 24 fps that gives six new line drawings per second while the wash holds. **Watercolor → Paper on mesh** anchors the paper grain to painted surfaces by default. Each dropdown has an **Off** option to stop its timer. **Camera reink** defaults to **On fours** and **Camera rewash** defaults to **Off**. Each can refresh its layer when the view changes, even with the corresponding timed redraw off.
+- **Poses** controls motion on a 24 fps timeline. **Off** lets physics and orbit move continuously. Choose **Twos** (12 fps), **Threes** (8 fps), **Fours** (6 fps) or **Stutter** (2, 2, 5, 3 frames). Most scenes start on threes. Tapedeck starts with Poses off and steps only its machinery on threes. With Poses off, the portraits expose their own eye and ember timing.
+- **Rotation only** appears in Cornell and Coffee with a pose rhythm selected. By default only rotation steps. Turn it off to step position and liquid with rotation. The simulation keeps running between poses.
+- **Orbit hold** follows the pose rhythm. **Off** lets all views move continuously. **Object angles** holds marked objects’ viewing angles while their pivots track the camera. **Locked objects** pins their projections. **Whole camera** steps the entire view. Compare [locked](http://127.0.0.1:5327/?cards=locked#smoker), [free orbit](http://127.0.0.1:5327/?cards=0#smoker) and [stutter](http://127.0.0.1:5327/?cards=stutter#blue-boss).
+- **Repaint all** redraws ink and watercolor together at **12 fps**, **24 fps** or **VSync** (every browser animation frame during playback). Poses, orbit and physics keep their own timing. Choose **Off** to restore the separate redraw settings.
+- **Ink redraw** and **Wash redraw** set the automatic rates. Ink defaults to 6 fps and wash defaults to Off. **Ink on orbit** and **Wash on orbit** refresh those layers when the view changes, even with automatic redraw off. They default to fours and Off respectively.
+- **Redraw offset ×** varies the shape of strokes between drawings while keeping their ends pinned. It defaults to 6. **Ink offset** shifts the wash relative to the ink. **Pen pressure** controls line variation.
 
-**Animation → Hold whole camera** is off by default, so orbit, pan and zoom move smoothly. Camera and object holds follow **Poses** independently of the ink and wash rhythms.
-
-**Slow physics** starts in **Rotation only** mode across all scenes. Position and liquid update continuously while rotation follows **Poses**, every three frames by default. Hillside’s foliage and Tapedeck’s reels follow **Poses** when **Slow physics** is enabled. Turn off **Rotation only** to hold position and liquid on that same beat.
-
-**Animation → Hold object views** starts on in every scene. With **Slow physics** enabled, marked objects hold their viewing angles between poses while the camera orbits smoothly. Their pivots follow the camera in position and scale. **Animation → Lock position** pins their projection between drawings. Compare [locked](http://127.0.0.1:5327/?cards=locked#smoker) and [free orbit](http://127.0.0.1:5327/?cards=0#smoker). Both rhythm menus offer twos, threes, fours and a repeating 2, 2, 5, 3 frame stutter. Try [the stutter preset in Blue Boss](http://127.0.0.1:5327/?cards=stutter#blue-boss).
-
-**Redraw offset ×** defaults to 6 and changes the shape of the pen strokes. The renderer measures distance along each stroke and adjusts two control points, keeping the ends pinned. Short marks have less freedom to move. Automatic contours bend across the local surface edge and settle at corners. The locations of the pen lifts change with the drawing.
-
-The line and wash timers run independently of **Poses** and **Slow physics**. With **Slow physics** off, **Animation** also offers separate ember and eye rates on supported characters.
+**Watercolor → Paper on mesh** anchors the paper grain to painted surfaces by default.
 
 | Mapping | Behavior |
 | --- | --- |
@@ -138,9 +137,9 @@ The line and wash timers run independently of **Poses** and **Slow physics**. Wi
 | **Per pigment** | Each pigment samples a different part of the screen-space wash. Moving surfaces can refresh independently of the surrounding sheet. |
 | **Static wash** | A single fixed pigment field stays on the screen. The ink can still animate. |
 
-For motion-dependent pigment in the Cornell box, select **Animation → Wash redraw → 24 frames** and enable **Repaint moving objects**. Drag one block. The block repaints on twos while the walls stay on 24s. When the block settles, it holds its last wash until the next full repaint.
+For motion-dependent pigment in the Cornell box, select **Animation → Redraw timing → Wash redraw → 1 fps** and enable **Repaint moving objects**. Drag one block. The block repaints on twos while the walls stay on 24s. When the block settles, it holds its last wash until the next full repaint.
 
-**Watercolor → Brush** defaults to **Broad flat brush** for wide square-ended pulls. Choose **Granulated wash** for irregular wet pools, **Soft filbert** for fine downward strokes or **Dry bristle** for broken marks. **Brush size** scales the pattern. **Pooling** adjusts pigment buildup. **Underpainting** shifts the first deposit, **Ink offset** moves the wash relative to the pen and **Overpaint** lets color bleed past the drawing.
+**Watercolor → Brush** defaults to **Broad flat brush** for wide square-ended pulls. Choose **Granulated wash** for irregular wet pools, **Soft filbert** for fine downward strokes or **Dry bristle** for broken marks. **Brush size** scales the pattern. **Pooling** adjusts pigment buildup. **Underpainting** shifts the first deposit and **Overpaint** lets color bleed past the drawing.
 
 With **Soft filbert** and **On mesh**, the first wash pools across each piece of fabric. **Drying bands** adjusts the depth of those horizontal deposits. **Bristles** adjusts the finer tracks. The smoker’s stitched panels share a continuous wash along matching edges. The crown, ribbon, brim and sleeves each have their own deposits. Broad pools stay in place while the finer pigment refreshes at the selected interval.
 

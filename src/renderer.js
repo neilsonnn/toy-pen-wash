@@ -362,13 +362,8 @@ export async function makeRenderer(canvas,onLoss) {
     // Use the same world-space sun for surface shading and the depth map.
     const lighting=study.worldLight?-2:study.pigmentShadows?-1:0
     frame.set([lighting,settings.cast,.00023/softbox.zoom,1.2],268)
-    const focus=study.live?.shadowFocus
-    if(focus){
-      sun.position.fromArray(frame,48).multiplyScalar(18).add(focus)
-      sun.lookAt(focus)
-      sun.updateMatrixWorld()
-      matrix.multiplyMatrices(sun.projectionMatrix,sun.matrixWorldInverse).toArray(frame,252)
-      frame.set([-3,settings.cast,.00024,1.2],268)
+    if(study.live?.shadowFocus){
+      frame.set([study.worldLight?-2:-3,settings.cast,.00024,1.2],268)
     }
     if(study.id==='cornell'){
       frame[268]=settings.dark?3:2
@@ -409,8 +404,14 @@ export async function makeRenderer(canvas,onLoss) {
     pass.setBindGroup(2,buffers.triangles)
     drawViews(pass,buffers.count,false,cube?painting.width/3:0)
   }
-  function render({scene,camera,lab,optics,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom,wipe=0){
+  function render({scene,camera,lab,optics,shadowFocus,sealCut=false},{time,ink:cel,wash:timing,redraw},settings,solo=false,zoom=camera.zoom,wipe=0){
     frameId++
+    if(shadowFocus){
+      sun.position.fromArray(frame,48).multiplyScalar(18).add(shadowFocus)
+      sun.lookAt(shadowFocus)
+      sun.updateMatrixWorld()
+      matrix.multiplyMatrices(sun.projectionMatrix,sun.matrixWorldInverse).toArray(frame,252)
+    }
     const wire=settings.topology
     // The isolated clay turntable shows the exact skinned surface.
     // Keep drawing corrections in the painted view and comparison wipes.
@@ -426,8 +427,8 @@ export async function makeRenderer(canvas,onLoss) {
     camera.updateMatrixWorld(true)
     // With a sampled camera every object already shares the same view.
     // Only continuous camera motion needs per-object reprojection.
-    const delayed=settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera
-    cards.begin(camera,redraw,settings.cardLock)
+    const delayed=settings.animationRhythm&&(settings.orbitHold==='objects'||settings.orbitHold==='locked')
+    cards.begin(camera,redraw,settings.orbitHold==='locked')
     cards.projection.toArray(frame,368)
     camera.matrixWorldInverse.toArray(frame,0)
     camera.projectionMatrix.toArray(frame,16)
@@ -520,6 +521,9 @@ export async function makeRenderer(canvas,onLoss) {
       shadow.setBindGroup(0,common)
       for(const [index,o] of ordered[0].entries()){
         if(o.material.userData.region==='light')continue
+        // The street paintings have their own shaded facades. Only cast
+        // the moving figures into this small, camera-following depth map.
+        if(shadowFocus&&frame[268]===-2&&!o.isSkinnedMesh)continue
         let buffers=meshes.get(o.geometry)
         if(!buffers){
           buffers=uploadMesh(device,o.geometry)

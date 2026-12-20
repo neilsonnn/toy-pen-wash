@@ -23,9 +23,10 @@ export function makeTurnaround(orbit){
   }
 }
 
-export function makeViews({scene},id,orbit){
+export function makeViews({scene,angles},id,orbit){
   const camera=orbit.object
   const list=presets[id]||[]
+  const names=angles?Object.keys(angles):['Reference',...list.map(([name,,aim])=>aim?name:'Model · '+name)]
   const background=scene.background
   const visible=scene.children.map(c=>c.visible)
   const distance=orbit.getDistance()
@@ -33,6 +34,13 @@ export function makeViews({scene},id,orbit){
   function set(i=0,portrait=false,reserve=null){
     active=i
     minAspect=0
+    // Walk's views are angles around the moving pair. Keep the current
+    // zoom, pan and model visibility when switching between them.
+    if(angles){
+      camera.position.copy(angles[names[i]]).add(orbit.target)
+      orbit.update()
+      return
+    }
     scene.children.forEach((c,j)=>c.visible=visible[j])
     scene.background=background
     if(!list.length){orbit.reset();return}
@@ -81,5 +89,5 @@ export function makeViews({scene},id,orbit){
     }
     orbit.update()
   }
-  return {list,set,get active(){return active},get minAspect(){return minAspect},get solo(){return !!active&&!list[active-1][2]}}
+  return {list,names,set,get active(){return active},get minAspect(){return minAspect},get solo(){return !!active&&!angles&&!list[active-1][2]}}
 }

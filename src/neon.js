@@ -594,23 +594,6 @@ function road(root){
     box(root,slate,side*275,0,-267,106,9,3120)
     box(root,fog,side*223,2,-267,7,10,3120)
   }
-  // Arch above a pedestrian lane, with U-bends and clamped conduit.
-  const gate=group(root,32,0,-208)
-  const ps=[[-152,0,0],[-152,116,0],[-142,142,0],[-130,159,0],[-99,174,0],[0,179,0],[99,173,0],[133,159,0],[149,139,0],[152,111,0],[152,0,0]]
-  wire(gate,white,ps,9.8,true)
-  wire(gate,iron,ps.map(([x,y,z])=>[x,y-6,z+8.1]),.33,true)
-  wire(gate,iron,[[-135,153,8.1],[-121,161,8],[-95,168,8.22],[-50,172,8.21],[-24,173,8.4]],.21,true)
-  wire(gate,iron,[[14,173,8.4],[49,171,8.4],[107,165,8.21],[123,159,8.2]],.28,true)
-  for(const side of [-1,1]){
-    box(gate,grey,side*152,12,0,29,26,29)
-    for(const y of [31,104])wire(gate,steel,[[152*side,y,0],[152*side,y+4,0]],11)
-  }
-  wire(gate,fog,[[-75,176,0],[-59,177.4,0]],10.5)
-  for(const x of [-75,-59])ring(gate,black,x,176+(75+x)*.086,0,10.56,.37,22).rotation.y=PI/2
-  ring(gate,steel,-54,177,0,10.4,.97,24).rotation.y=PI/2
-  bolt(gate,-70,174,10,1.8)
-  bolt(gate,-62,174,10,1.5)
-  box(gate,blush,-55,177,9,5,5,4)
   const step=group(root,-177,1,-16)
   box(step,slate,0,-1,0,97,9,150,4)
   box(step,fog,44,0,0,8,10,150,3)

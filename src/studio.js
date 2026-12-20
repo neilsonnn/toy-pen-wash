@@ -16,8 +16,10 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   const action=(panel,title,fn)=>panel.add({run:fn},'run').name(title)
   const choices=list=>Object.fromEntries(list.map((title,i)=>[title,i]))
 
+  add(gui,'lineOnly','Line art only')
   if(!scene.tick)gui.add(ui,'scene',scenes).name('Scene')
   if(import.meta.env.WALK_ENABLED&&study.sheets){
+    gui.add(ui,'scene',study.locations).name('Location')
     add(gui,'mannequins','GASP mannequins')
     add(gui,'holdHands','Hold hands')
     add(gui,'ragdoll','Ragdoll (K)')
@@ -25,16 +27,40 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     add(gui,'sheet','Reference sheet',study.sheets)
   }
   add(gui,'topology','Topology')
-  if(views.list.length)gui.add(ui,'view',choices(['Reference',...views.list.map(([name,,aim])=>aim?name:'Model · '+name)])).name('View')
+  if(views.names.length>1)gui.add(ui,'view',choices(views.names)).name('View')
   const cast=study.id==='smoker'&&add(gui,'supportingPortraits','Side portraits')
-  gui.add(ui,'playing').name('Play')
-  gui.add(settings,'repaintAll').name('Repaint all').onChange(ui.repaint)
-  const rate=gui.add(settings,'repaintRate',{'12 fps':12,'24 fps':24,VSync:'vsync'}).name('Repaint rate').onChange(ui.repaint)
-  const cards=settings.cardOrbit!=null
-  if(cards)add(gui,'cardOrbit','Slow physics')
-  const rotationOnly=settings.rotationOnly!=null&&add(gui,'rotationOnly','Rotation only')
-  const rhythms={'On twos':'twos','On threes':'threes','On fours':'fours','Stutter · 2 2 5 3':'stutter'}
-  const poses=cards&&add(gui,'animationRhythm','Poses',rhythms)
+  const timing=gui.addFolder('Animation')
+  const rhythms={Off:0,'Twos · 12 fps':'twos','Threes · 8 fps':'threes','Fours · 6 fps':'fours','Stutter · 2 2 5 3':'stutter'}
+  const holds={Off:0,'24 fps':1,'Twos · 12 fps':2,'Threes · 8 fps':3,'Fours · 6 fps':4}
+  const intervals={...holds,'4 fps':6,'3 fps':8,'2 fps':12,'1 fps':24}
+  timing.add(ui,'playing').name('Play')
+  add(timing,'animationRhythm','Poses',rhythms)
+  // Paint edits must not force a new pose or capture a held orbit angle.
+  const paint=(panel,key,title,...args)=>panel.add(settings,key,...args).name(title).onChange(ui.repaint)
+  paint(timing,'repaintAll','Repaint all',{Off:0,'12 fps':12,'24 fps':24,VSync:'vsync'})
+
+  const motion=timing.addFolder('Motion & orbit').close()
+  const rotationOnly=(scene.lab||scene.interaction)&&add(motion,'rotationOnly','Rotation only')
+  const orbitHold=add(motion,'orbitHold','Orbit hold',{Off:0,'Object angles':'objects','Locked objects':'locked','Whole camera':'camera'})
+  const parts=[]
+  if(study.id==='smoker')parts.push(add(motion,'headFrames','Ember',holds))
+  if(study.id==='smoker'||study.id==='blue-boss')parts.push(add(motion,'eyeFrames','Eyes',holds))
+
+  const redraw=timing.addFolder('Redraw timing').close()
+  paint(redraw,'inkRedraw','Ink redraw',intervals)
+  paint(redraw,'washRedraw','Wash redraw',intervals)
+  const moving=paint(redraw,'repaintMotion','Repaint moving objects')
+  paint(redraw,'cameraReink','Ink on orbit',rhythms)
+  paint(redraw,'cameraRewash','Wash on orbit',rhythms)
+
+  const offsets=timing.addFolder('Offsets & pressure').close()
+  paint(offsets,'redrawOffset','Redraw offset ×',0,20,.25)
+  paint(offsets,'registration','Ink offset',0,3,.01)
+  paint(offsets,'inkVariation','Pen pressure',0,2,.01)
+
+  const frames=timing.addFolder('Frame stepping').close()
+  action(frames,'Previous frame',()=>ui.stepFrame(-1))
+  action(frames,'Next frame',()=>ui.stepFrame(1))
 
   const film=folder('Recording')
   film.add(recording,'loop').name('Loop').onChange(ui.loop).listen()
@@ -111,27 +137,6 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     })
   }
 
-  const timing=folder('Animation')
-  const reink=add(timing,'cameraReink','Camera reink',{Off:0,...rhythms})
-  const rewash=add(timing,'cameraRewash','Camera rewash',{Off:0,...rhythms})
-  add(timing,'holdCamera','Hold whole camera')
-  const objectHold=cards&&add(timing,'holdObjects','Hold object views')
-  const lock=cards&&add(timing,'cardLock','Lock position')
-  const intervals={Off:0,'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,'6 frames':6,'8 frames':8,'12 frames':12,'24 frames':24}
-  const wash=add(timing,'washRedraw','Wash redraw',intervals)
-  const line=add(timing,'inkRedraw','Line redraw',intervals)
-  const motion=add(timing,'repaintMotion','Repaint moving objects')
-  range(timing,'redrawOffset','Redraw offset ×',0,20,.25)
-  const parts=[]
-  if(study.figure&&!notes&&!scene.tick){
-    const holds={'1 frame':1,'2 frames':2,'3 frames':3,'4 frames':4,Smooth:0}
-    if(study.id!=='blue-boss')parts.push(add(timing,'headFrames',study.id==='smoker'?'Ember':'Head & body',holds))
-    parts.push(add(timing,'eyeFrames','Eyes',holds))
-  }
-  range(timing,'inkVariation','Pen pressure',0,2)
-  action(timing,'Previous frame',()=>ui.stepFrame(-1))
-  action(timing,'Next frame',()=>ui.stepFrame(1))
-
   const water=folder('Watercolor')
   add(water,'strategy','Mapping',choices(['Static wash','Per pigment','On mesh']))
   add(water,'brush','Brush',brushesByName)
@@ -145,13 +150,11 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   if(study.environment&&!notes&&!scene.optics)range(water,'backwash','Background wash')
   if(settings.salt!=null)range(water,'salt','Fine pigment',0,2.15)
   range(water,'underwash','Underpainting',0,2.5)
-  range(water,'registration','Ink offset',0,3)
   range(water,'bleed','Overpaint',0,3)
   add(water,'paperOnMesh','Paper on mesh')
   range(water,'grain','Paper texture',0,2.5)
 
   const pen=folder('Ink')
-  add(pen,'lineOnly','Line art only')
   if(study.figure)add(pen,'viewAware','View-aware ink')
   if(study.style.cast!=null)range(pen,'cast','Cast shadows',0,1.5)
   range(pen,'nib','Line width',0,2.5)
@@ -235,16 +238,13 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
     porcelain?.enable(settings.reflections&&settings.reflection>0)
     ior?.enable(settings.refraction)
     caustics?.enable(settings.refraction)
-    if(rotationOnly)rotationOnly.enable(settings.cardOrbit)
-    if(cards){
-      poses.show(settings.cardOrbit||settings.holdCamera)
-      objectHold.show(settings.cardOrbit&&!settings.holdCamera)
-      lock.show(settings.cardOrbit&&settings.holdObjects&&!settings.holdCamera)
-    }
-    for(const control of parts)control.show(!settings.cardOrbit)
-    rate.show(settings.repaintAll)
-    for(const control of [reink,rewash,wash,line])control.enable(!settings.repaintAll)
-    motion.show(!settings.repaintAll&&settings.washRedraw>(settings.motionFrames??2))
+    const posed=!!settings.animationRhythm
+    motion.show(posed||parts.length>0)
+    rotationOnly?.show(posed)
+    orbitHold.show(posed)
+    for(const control of parts)control.show(!posed)
+    redraw.show(!settings.repaintAll)
+    moving.show(settings.washRedraw>(settings.motionFrames??2))
     if(portrait)portrait.enable(views.solo)
     bands.show(settings.brush==='filbert')
     bristles.show(settings.brush==='filbert')
