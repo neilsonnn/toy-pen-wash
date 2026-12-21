@@ -1,7 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector2,Vector3 } from 'three'
-import { fisheyeDirection, lensParameters, paperPoint, sensorPoint } from '../src/lens.js'
+import { fisheyeDirection, lensParameters, lensScissor, paperPoint, sensorPoint } from '../src/lens.js'
+
+test('the sensor crop keeps curved rays, displaced ink and the full wet border',()=>{
+  const base={horizon:.271,distortion:.12,penScale:1,rough:1,scrawl:2.5,
+    bleed:3,registration:3,underwash:2.5}
+  for(const [w,h] of [[975,2110],[1920,1080]]){
+    for(const style of [{streetLens:true,lensExtentSq:.36},{fisheye:136,lensZoom:3,sensorDiagonal:1.2}]){
+      const settings={...base,...style}
+      const lens=lensParameters(settings)
+      const target={width:Math.ceil(w*1.25),height:Math.ceil(h*1.25)}
+      const [left,top]=lensScissor(settings,lens,[w,h],target)
+      assert(left+top>0)
+      // Sweep the perimeter beyond the last visible pixel. The maximum
+      // scrawl travels 7.655 drawing pixels and wet samples reach 19.1.
+      const d=2*7.655*h/816
+      for(let i=-30;i<=30;i++)for(const side of [-1,1]){
+        for(const [x,y] of [[i/30,side],[side,i/30]]){
+          const p=new Vector2(x*(1+d/w),y*(1+d/h))
+          const uv=sensorPoint(p,settings,w/h).divideScalar(lens.overscan)
+          const wet=19.1*h/(816*lens.overscan)
+          assert(((1-Math.abs(uv.x))/2-wet/w)*target.width>=left+1)
+          assert(((1-Math.abs(uv.y))/2-wet/h)*target.height>=top+1)
+        }
+      }
+      assert.equal(lensScissor({...settings,clay:.1},lens,[w,h],target),undefined)
+      assert.equal(lensScissor({...settings,contactWash:.1},lens,[w,h],target),undefined)
+    }
+  }
+})
 
 test('a flat lens is the identity and the optical center and reference ray stay fixed',()=>{
   const p=new Vector2(.91,-.63)

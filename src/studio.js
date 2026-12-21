@@ -30,14 +30,15 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   if(views.names.length>1)gui.add(ui,'view',choices(views.names)).name('View')
   const cast=study.id==='smoker'&&add(gui,'supportingPortraits','Side portraits')
   const timing=gui.addFolder('Animation')
-  const rhythms={Off:0,'Twos · 12 fps':'twos','Threes · 8 fps':'threes','Fours · 6 fps':'fours','Stutter · 2 2 5 3':'stutter'}
-  const holds={Off:0,'24 fps':1,'Twos · 12 fps':2,'Threes · 8 fps':3,'Fours · 6 fps':4}
+  const rhythms={'Ones · 24 fps':'ones','Twos · 12 fps':'twos','Threes · 8 fps':'threes','Fours · 6 fps':'fours','Stutter · 2 2 5 3':'stutter'}
+  const orbitRhythms={Off:0,'Every frame · VSync':'vsync',...rhythms}
+  const holds={Off:0,'Ones · 24 fps':1,'Twos · 12 fps':2,'Threes · 8 fps':3,'Fours · 6 fps':4}
   const intervals={...holds,'4 fps':6,'3 fps':8,'2 fps':12,'1 fps':24}
   timing.add(ui,'playing').name('Play')
-  add(timing,'animationRhythm','Poses',rhythms)
+  add(timing,'animationRhythm','Poses',{Off:0,...rhythms})
   // Paint edits must not force a new pose or capture a held orbit angle.
   const paint=(panel,key,title,...args)=>panel.add(settings,key,...args).name(title).onChange(ui.repaint)
-  paint(timing,'repaintAll','Repaint all',{Off:0,'12 fps':12,'24 fps':24,VSync:'vsync'})
+  paint(timing,'repaintAll','Repaint all',{Off:0,'Twos · 12 fps':12,'Ones · 24 fps':24,VSync:'vsync'})
 
   const motion=timing.addFolder('Motion & orbit').close()
   const rotationOnly=(scene.lab||scene.interaction)&&add(motion,'rotationOnly','Rotation only')
@@ -50,8 +51,8 @@ export function makeStudio(gui,settings,study,{scene,views,notes,ui,change,recor
   paint(redraw,'inkRedraw','Ink redraw',intervals)
   paint(redraw,'washRedraw','Wash redraw',intervals)
   const moving=paint(redraw,'repaintMotion','Repaint moving objects')
-  paint(redraw,'cameraReink','Ink on orbit',rhythms)
-  paint(redraw,'cameraRewash','Wash on orbit',rhythms)
+  paint(redraw,'cameraReink','Ink on orbit',orbitRhythms)
+  paint(redraw,'cameraRewash','Wash on orbit',orbitRhythms)
 
   const offsets=timing.addFolder('Offsets & pressure').close()
   paint(offsets,'redrawOffset','Redraw offset ×',0,20,.25)

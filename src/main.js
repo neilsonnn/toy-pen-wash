@@ -271,7 +271,7 @@ function switchStudy(study,fromReel=false) {
   portrait=false
   // Start at the same lens setting a pinch would produce. Project the
   // reference at that size and let OrbitControls save it for Reset.
-  scene.inputCamera.zoom=mobile?3:1
+  scene.inputCamera.zoom=mobile?2.5:1
   resize()
   art.setAttribute('aria-label',box?'Drag a solid to grab it. Scroll while holding for depth. Drag elsewhere to orbit.':'Drag to orbit the scene. Scroll to zoom. Double-click to reset.')
   if(scene.interaction)art.setAttribute('aria-label','Drag the cup, glass, coffee press or water carafe. Scroll while holding to adjust depth. Press B to refill and clear spills.')

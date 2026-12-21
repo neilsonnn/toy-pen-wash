@@ -2,7 +2,6 @@
 // liquid levels and sharp folds that are missing from the silhouette.
 @group(0) @binding(0) var optics:texture_2d<f32>;
 @group(0) @binding(1) var surface:texture_2d<f32>;
-@group(0) @binding(2) var painting:texture_2d<f32>;
 
 @vertex fn page(@builtin(vertex_index) id:u32)->@builtin(position) vec4f {
   return vec4f(f32((id<<1u)&2u)*2.-1.,f32(id&2u)*2.-1.,0.,1.);
@@ -32,10 +31,11 @@ struct Mark { @location(0) color:vec4f, @location(1) fill:f32 }
   // Use the visible mesh's overlap pressure, including during a grab.
   // Flying drops only need their silhouette, never an optical line
   // copied from the glass or cup behind them.
-  let pressure=saturate((textureLoad(painting,p,0).a-.125)/.375);
+  let guide=textureLoad(surface,p,0);
+  let pressure=saturate((guide.b-.125)/.375);
   if(pressure<.5){discard;}
   let load=min(1.,pressure/.86);
-  let n=textureLoad(surface,p,0).rg;
+  let n=guide.rg;
   let glass=(u32(round(c.a*255.))&7u)==1u;
   let dx=vec2i(1,0);
   let edge=max(max(crease(p+dx,c.a,n,glass),crease(p-dx,c.a,n,glass)),

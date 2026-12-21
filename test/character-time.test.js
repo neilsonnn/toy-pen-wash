@@ -68,6 +68,58 @@ test('a short drag while paused settles on the next fourth frame without advanci
   assert.equal(next.time,3/24)
 })
 
+test('paused drags sample ink and wash independently and settle after the last movement',()=>{
+  const ticks={vsync:1,ones:5,twos:10,threes:15} // 120 Hz display, 24 fps timeline
+  for(const [cameraReink,cameraRewash] of [['vsync','ones'],['ones','vsync'],['twos','threes'],['threes','twos']]){
+    const clock=createPlayback(),camera=new PerspectiveCamera()
+    const settings={...split,cameraReink,cameraRewash,orbitHold:'objects',inkRedraw:0,washRedraw:0}
+    let last=clock.sample(0,settings,{camera})
+    for(let i=1;i<=60;i++){
+      const moved=i<=16
+      if(moved)camera.position.x=i
+      const d=clock.sample(0,settings,{camera,moved,viewSeconds:i/120})
+      const due=rate=>i%ticks[rate]===0&&i-ticks[rate]<16
+      assert.equal(d.ink!==last.ink,due(cameraReink))
+      assert.equal(d.wash.base!==last.wash.base,due(cameraRewash))
+      assert.equal(d.redraw,due('threes'))
+      assert.equal(d.poseChanged,false)
+      assert.equal(d.present,moved||d.redraw||due(cameraReink)||due(cameraRewash))
+      if(i>=16)assert.equal(clock.pending,i<30)
+      last=d
+    }
+  }
+})
+
+test('camera repaint follows only published zoom changes under a whole-camera hold',()=>{
+  const clock=createPlayback(),camera=new PerspectiveCamera()
+  const settings={...split,cameraReink:'vsync',cameraRewash:'ones',orbitHold:'camera',inkRedraw:0,washRedraw:0}
+  let last=clock.sample(0,settings,{camera})
+  camera.zoom=2
+  camera.updateProjectionMatrix()
+  for(const frame of [1,2,3,6]){
+    const d=clock.sample(frame/24,settings,{camera,moved:true})
+    assert.equal(d.publishCamera,frame===3)
+    assert.equal(d.ink!==last.ink,frame===3)
+    assert.equal(d.wash.base!==last.wash.base,frame===3)
+    last=d
+  }
+})
+
+test('ones advances poses, ink, wash and portrait details once per timeline frame',()=>{
+  const clock=createPlayback()
+  const settings={...split,animationRhythm:'ones',inkRedraw:1,washRedraw:1}
+  for(let tick=0;tick<=120;tick++){
+    const frame=Math.floor(tick/5),seconds=tick/120
+    const d=clock.sample(seconds,settings)
+    assert.equal(d.time,frame/24)
+    assert.equal(d.ink,frame)
+    assert.equal(d.wash.base,frame)
+    assert.equal(d.poseChanged,tick%5===0)
+    const parts=characterTime(seconds,{headFrames:1,handFrames:1,eyeFrames:1})
+    assert.deepEqual(parts,{body:d.time,hand:d.time,eyes:d.time})
+  }
+})
+
 test('stuttering changes drawing durations while the clock keeps time',()=>{
   const frames=Array.from({length:13},(_,i)=>exposureAt(i/24,'stutter').time*24)
   assert.deepEqual(frames,[0,0,2,2,4,4,4,4,4,9,9,9,12])

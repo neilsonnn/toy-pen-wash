@@ -9,7 +9,7 @@ export const defaultPlayback={
 
 // Each entry is the duration of one drawing. Repeating a pattern advances
 // the pose by its actual duration, so changing rhythm never changes speed.
-export const rhythms={twos:[2],threes:[3],fours:[4],stutter:[2,2,5,3]}
+export const rhythms={ones:[1],twos:[2],threes:[3],fours:[4],stutter:[2,2,5,3]}
 export function exposureAt(seconds,rhythm='threes'){
   const holds=rhythms[rhythm]
   const period=holds.reduce((sum,n)=>sum+n,0)
@@ -42,8 +42,10 @@ function sampleView(state,rhythm,seconds,camera,moved,force){
     state.index=null
     return false
   }
-  const index=exposureAt(seconds,rhythm).index
-  if(!force&&index===state.index){
+  // VSync samples every displayed view, even between 24 fps timeline
+  // frames. A stationary camera still keeps its last ink and wash.
+  const index=rhythm==='vsync'?'vsync':exposureAt(seconds,rhythm).index
+  if(!force&&index!=='vsync'&&index===state.index){
     state.pending||=moved
     return false
   }

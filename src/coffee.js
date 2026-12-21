@@ -172,10 +172,10 @@ function createOptics(device,roots,vessels,spills){
     multisample:{count:4}
   })
   let guide,marks
-  function ink(pass,flow,painting){
+  function ink(pass,flow){
     if(flow!==guide){
       guide=flow
-      marks=bind(creases,[view,flow,painting])
+      marks=bind(creases,[view,flow])
     }
     pass.setPipeline(creases)
     pass.setBindGroup(0,marks)

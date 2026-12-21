@@ -3,8 +3,8 @@ import lens from './lens.wgsl?raw'
 import cut from './cut.wgsl?raw'
 import clay from './clay.wgsl?raw'
 import { lensParameters,writeStrokeSpace } from './lens.js'
-// Pigment and paper arrive in display RGB. Keep the packed result in
-// rgba8unorm through the ink pass to preserve the 24-bit depth guide.
+// Share a single lens evaluation between the paper and its ink guide.
+// The latter stores 24 bits of depth plus eight bits of overlap pressure.
 const paperShader = cut + lens + /* wgsl */ `
 struct Sheet {
   size: vec2f,
@@ -66,8 +66,7 @@ fn refractPage(uv:vec2f) -> vec2f {
 
 fn pigment(uv:vec2f) -> vec4f {
   let color=textureSampleLevel(painting,sceneSampler,uv,0.);
-  let coverage=textureSampleLevel(surfaceMap,sceneSampler,uv,0.).b;
-  return vec4f(mix(sheet.paper,color.rgb,coverage),color.a);
+  return vec4f(mix(sheet.paper,color.rgb,color.a),color.a);
 }
 // A second application of warm pigment where neighbouring forms touch.
 // Derive the reach in model units, so zooming into a face cannot turn a
@@ -76,7 +75,8 @@ fn contactWash(uv:vec2f, color:vec3f,grain:f32)->vec3f {
   let res=vec2i(textureDimensions(zMap));
   let p=clamp(vec2i(uv*vec2f(res)),vec2i(0),res-1);
   let surface=textureLoad(surfaceMap,p,0);
-  if(surface.b<.01 || abs(surface.a-.375)>.01){return color;}
+  let coverage=textureLoad(painting,p,0).a;
+  if(coverage<.01 || abs(surface.a-.375)>.01){return color;}
   let span=vec2f(sheet.size.x/sheet.size.y,-1.)*sheet.viewHeight*sheet.lens.w;
   let origin=clayNeighbour(p,res,span);
   let unit=abs(span.y)*select(-origin.z,1.,sheet.ortho>.5)/f32(res.y);
@@ -97,11 +97,11 @@ fn contactWash(uv:vec2f, color:vec3f,grain:f32)->vec3f {
   }
   let warmth=smoothstep(.035,.26,color.r-color.b);
   let tint=mix(vec3f(.75,.78,.64),vec3f(.37,1.,1.09),warmth);
-  let strength=sheet.contactWash*min(.54,shade*.118)*surface.b;
+  let strength=sheet.contactWash*min(.54,shade*.118)*coverage;
   return color*(1.-tint*strength*(1.+grain*.4));
 }
 
-fn packGuide(uv:vec2f) -> vec4f {
+fn packGuide(uv:vec2f) -> u32 {
   let res=vec2f(textureDimensions(painting));
   let q=uv*res;
   let at=vec2i(clamp(floor(q),vec2f(0.),res-1.));
@@ -136,11 +136,10 @@ fn packGuide(uv:vec2f) -> vec4f {
   // The nib sees only geometry, exposed paper, and the artist's pen.
   // Never put a pigment, material or lighting boundary in this guide.
   let word=u32(clamp(round(distanceOnSheet*(16.*816./sheet.viewHeight)),0.,16777215.));
-  let bytes=vec3f(f32(word>>16u),f32((word>>8u)&255u),f32(word&255u))/255.;
-  let cutLip=abs(textureLoad(surfaceMap,at,0).a-.25)<.01;
-  let seam=textureLoad(painting,at,0).a;
-  let kind=select(select(seam,1.,d0>=1.),0.,cutLip||textureLoad(inkLayer,at,0).a>.34);
-  return vec4f(bytes,kind);
+  let surface=textureLoad(surfaceMap,at,0);
+  let cutLip=abs(surface.a-.25)<.01;
+  let kind=select(select(surface.b,1.,d0>=1.),0.,cutLip||textureLoad(inkLayer,at,0).a>.34);
+  return word | (u32(round(kind*255.))<<24u);
 }
 
 // A loaded brush swept down the black ground. Deep overlapping pools
@@ -166,26 +165,39 @@ fn edgeOpacity(radius:f32,edge:f32,width:f32,inset:f32) -> f32 {
   return 1.-smoothstep(edge-width,edge+width,radius)*min(1.,inset*32.);
 }
 
+struct SheetOutput {
+  @location(0) paper:vec4f,
+  @location(1) guide:u32,
+}
+
+fn isClay(x:f32) -> bool {
+  return sheet.clay!=0. && select(1.-x,x,sheet.clay>0.)<abs(sheet.clay);
+}
+
+// On a held wash only the pen's suppression of contours can change.
+// Leave the painted sheet in place, including its paper grain and edges.
 @fragment
-fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
+fn redrawGuide(@builtin(position) pos:vec4f) -> @location(0) u32 {
+  let uv=pos.xy/sheet.size;
+  if(sheet.cut.x<0. || isClay(uv.x)){return 0u;}
+  return packGuide(refractPage(uv));
+}
+
+@fragment
+fn onPaper(@builtin(position) pos:vec4f) -> SheetOutput {
+  let uv=pos.xy/sheet.size;
+  let start=refractPage(uv);
   // The topology view keeps the same camera lens but bypasses all
   // pigment, paper and synthetic contours. Zero guide alpha masks ink.
   if(sheet.cut.x<0.) {
-    if(pos.y>=sheet.size.y){return vec4f(0.);}
-    return textureSampleLevel(painting,sceneSampler,refractPage(pos.xy/sheet.size),0.);
+    return SheetOutput(textureSampleLevel(painting,sceneSampler,start,0.),0u);
   }
   // Signed coverage is measured from the left (+) or right (-).
   // Read the posed depth before paint, paper, pen marks or ink distortion.
   let x=pos.x/sheet.size.x;
-  if(sheet.clay!=0. && select(1.-x,x,sheet.clay>0.)<abs(sheet.clay)) {
-    if(pos.y>=sheet.size.y){return vec4f(0.);}
-    return vec4f(clayAt(refractPage(pos.xy/sheet.size)),0.);
+  if(isClay(x)) {
+    return SheetOutput(vec4f(clayAt(start),0.),0u);
   }
-  if(pos.y>=sheet.size.y) {
-    let ray=refractPage((pos.xy-vec2f(0.,sheet.size.y))/sheet.size);
-    return packGuide(ray);
-  }
-  let uv=pos.xy/sheet.size;
   let paperUV=pos.xy/sheet.size.y;
   let px=vec2f(sheet.size.y/816.)/sheet.size;
   let stock=textureSampleLevel(stockMap,tileSampler,paperUV*1.38,0.);
@@ -196,7 +208,6 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
     tooth=textureSampleLevel(washMap,tileSampler,paperUV*.84,0.)-.5;
     dry=textureSampleLevel(washMap,tileSampler,paperUV*2.3+vec2f(.816,.57),0.)-.5;
   }
-  let start=refractPage(uv);
   let cube=sheet.lens.x>0. && sheet.lens.y>0.;
   let unit=select(px/sheet.lens.w,vec2f(1./3.,.5)/816.,cube);
   var wetUV=paperUV;
@@ -263,7 +274,6 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
   }
   // Paper drives the overall extent. Retrieve surface data along the
   // same refracted ray as the drawing, independent of pigment offsets.
-  let flow=textureSampleLevel(surfaceMap,sceneSampler,start,0.);
   var opacity=1.;
   var inkWeight=1.;
   // Measure the four margins in paper pixels after the lens. Equal pixel
@@ -277,6 +287,7 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
   let padding=sheet.trimHeight*span;
   let margin=frameMargin(pos.xy,sheet.size,vec2f(padding));
   if(sheet.border.x>0.) {
+    let flow=textureSampleLevel(surfaceMap,sceneSampler,start,0.);
     let xy=abs(uv*2.-1.);
     var extent=1.-2.*margin/max(1.,span-2.*padding);
     var vertical=sides.y<sides.x;
@@ -338,7 +349,7 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
     let pixel=clamp(vec2i(start*vec2f(textureDimensions(zMap))),vec2i(0),vec2i(textureDimensions(zMap))-1);
     // Sample the fibres once at the surface, after both offset pigment layers.
     if(textureLoad(zMap,pixel,0)<1.){
-      let coverage=flow.b*opacity;
+      let coverage=textureSampleLevel(painting,sceneSampler,start,0.).a*opacity;
       color+=coverage*(textureSampleLevel(reliefMap,sceneSampler,start,0.).r-128./255.);
       grain*=1.-coverage;
     }
@@ -346,7 +357,7 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
     // More pigment gathers in the tooth of dark washes. Another pass
     // across the grain adds the finer skips of a nearly dry brush while
     // leaving the high white of the sheet and unpainted meshes alone.
-    let load=(1.-smoothstep(.77,.985,luma))*flow.b*opacity;
+    let load=(1.-smoothstep(.77,.985,luma))*textureSampleLevel(painting,sceneSampler,start,0.).a*opacity;
     let pickup=textureSampleLevel(stockMap,tileSampler,mat2x2f(.81,.59,-.59,.81)*paperUV*1.18+.53,0.);
     let fibres=textureSampleLevel(stockMap,tileSampler,paperUV.yx*1.79+.17,0.);
     let salt=(pickup.r-.5)*.85+.2*(pickup.g-.5)+(fibres.b-.5)*.88;
@@ -356,19 +367,23 @@ fn onPaper(@builtin(position) pos:vec4f) -> @location(0) vec4f {
     let detail=(.22-.12*luma+bristle)*salt*smoothstep(.005,.2,luma);
     color+=grain*sheet.paperPickup*load*(detail+vec3f(.45,.42,.44)*fiber);
   }
-  return vec4f(saturate(color+grain*fiber),inkWeight);
+  return SheetOutput(vec4f(saturate(color+grain*fiber),inkWeight),packGuide(start));
 }
 `
 
 export async function createPaperPass(device, washMap, stockMap) {
   const module = device.createShaderModule({ label: 'Watercolour paper', code: paperShader })
-  const pipeline = await device.createRenderPipelineAsync({
-    label: 'Paper and ink guide',
+  const makePipeline = (entryPoint,targets) => device.createRenderPipelineAsync({
+    label: entryPoint,
     layout: 'auto',
     vertex: { module, entryPoint: 'cover' },
-    fragment: { module, entryPoint: 'onPaper', targets: [{ format: 'rgba8unorm' }] },
+    fragment: { module, entryPoint, targets },
     primitive: { topology: 'triangle-list' },
   })
+  const [pipeline,guidePipeline]=await Promise.all([
+    makePipeline('onPaper',[{format:'rgba8unorm'},{format:'r32uint'}]),
+    makePipeline('redrawGuide',[{format:'r32uint'}]),
+  ])
   const worldFromClip=new Matrix4(), roomCenter=new Vector3()
   const params = new Float32Array(96)
   const buffer = device.createBuffer({
@@ -380,47 +395,53 @@ export async function createPaperPass(device, washMap, stockMap) {
   const clamp = device.createSampler(linear)
   const wash = washMap.createView()
   const stock = stockMap.createView()
-  let colorInput, depthInput, pigmentInput, group, packed, packedView
+  let colorInput, depthInput, pigmentInput, group, guideGroup, output, attachments
 
   function bind(painting, depth, marks, flow, relief, [w,h], pigment) {
-    if (pigmentInput === pigment && colorInput === painting && depthInput === depth && packed.width===w && packed.height===2*h) return
-    if (packed?.width !== w || packed.height !== h * 2) {
-      packed?.destroy()
-      packed = device.createTexture({
-        label: 'Paper above depth and pigment guides',
-        size: [w, h * 2],
-        format: 'rgba8unorm',
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-      })
-      packedView = packed.createView()
-    }
+    if (output?.width !== w || output.height !== h) {
+      output?.paper.destroy()
+      output?.guide.destroy()
+      const usage=GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING
+      const paper=device.createTexture({size:[w,h],format:'rgba8unorm',usage,label:'Paper'})
+      const guide=device.createTexture({size:[w,h],format:'r32uint',usage,label:'Depth and pen pressure'})
+      output={paper,guide,width:w,height:h}
+      attachments=[paper,guide].map(texture=>({
+        view:texture.createView(),loadOp:'clear',storeOp:'store'
+      }))
+    }else if(pigmentInput===pigment && colorInput===painting && depthInput===depth)return true
     pigmentInput = pigment
     colorInput = painting
     depthInput = depth
+    const guideEntries=[
+      { binding: 0, resource: { buffer } },
+      { binding: 1, resource: painting.createView() },
+      { binding: 2, resource: depth.createView() },
+      { binding: 7, resource: marks.createView() },
+      { binding: 8, resource: flow.createView() },
+    ]
+    guideGroup=device.createBindGroup({
+      layout: guidePipeline.getBindGroupLayout(0), entries: guideEntries,
+    })
     group = device.createBindGroup({
       label: 'Paper textures',
       layout: pipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer } },
-        { binding: 1, resource: painting.createView() },
-        { binding: 2, resource: depth.createView() },
+        ...guideEntries,
         { binding: 3, resource: wash },
         { binding: 4, resource: stock },
         { binding: 5, resource: repeat },
         { binding: 6, resource: clamp },
-        { binding: 7, resource: marks.createView() },
-        { binding: 8, resource: flow.createView() },
         { binding: 9, resource: pigment },
         { binding: 10, resource: relief },
       ],
     })
   }
 
-  function draw(encoder, painting, depth, marks, flow, relief, settings, camera, paperColor, output, pigment, clipping, edge) {
-    bind(painting, depth, marks, flow, relief, output, pigment)
+  function draw(encoder, painting, depth, marks, flow, relief, settings, camera, paperColor, size, pigment, clipping, edge, inkOnly) {
+    const reuse=bind(painting, depth, marks, flow, relief, size, pigment)&&inkOnly
     const {theta,barrel,scale,overscan}=lensParameters(settings)
     params.set([
-      ...output, camera.near, camera.far,
+      ...size, camera.near, camera.far,
       paperColor[0], paperColor[1], paperColor[2], settings.lineOnly ? 1 : 0,
       settings.bleed, settings.grain,
       2 / camera.projectionMatrix.elements[5], camera.isOrthographicCamera ? 1 : 0,
@@ -441,21 +462,19 @@ export async function createPaperPass(device, washMap, stockMap) {
     }
     device.queue.writeBuffer(buffer, 0, params)
     const pass = encoder.beginRenderPass({
-      label: 'Paper and ink guide',
-      colorAttachments: [{
-        view: packedView, loadOp: 'clear', storeOp: 'store',
-        clearValue: { r: 0, g: 0, b: 0, a: 1 },
-      }],
+      label: reuse?'Ink guide':'Paper and ink guide',
+      colorAttachments: reuse?[attachments[1]]:attachments,
     })
-    pass.setPipeline(pipeline)
-    pass.setBindGroup(0, group)
+    pass.setPipeline(reuse?guidePipeline:pipeline)
+    pass.setBindGroup(0, reuse?guideGroup:group)
     pass.draw(3)
     pass.end()
-    return packed
+    return output
   }
 
   function dispose() {
-    packed?.destroy()
+    output?.paper.destroy()
+    output?.guide.destroy()
     buffer.destroy()
   }
 

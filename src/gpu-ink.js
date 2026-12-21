@@ -1,10 +1,9 @@
 import lens from './lens.wgsl?raw'
 import cut from './cut.wgsl?raw'
-import {lensParameters,writeStrokeSpace} from './lens.js'
+import {lensParameters,penTravel,writeStrokeSpace} from './lens.js'
 import penColor from './pen.wgsl?raw'
 
-// The source is a packed, shader-readable GPUTexture. Its upper half is the
-// finished wash, its lower half encodes the depth and stroke guides.
+// The paper pass produces matching full-size color and depth/pressure maps.
 // Size the nib against the fitted reference, including on tall screens.
 const common = lens + penColor + /* wgsl */ `
 struct Pen {
@@ -27,10 +26,10 @@ struct Pen {
   horizon: f32,
   scrawlScale: f32,
   wipe: f32,
-  travel: f32,
+  lower: f32,
+  upper: f32,
   strokes: StrokeSpace,
 };
-@group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> pen: Pen;
 
 @group(0) @binding(3) var linearFilter: sampler;
@@ -55,13 +54,13 @@ fn page(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
 `
 
 const contour = /* wgsl */ `
+@group(0) @binding(0) var source: texture_2d<u32>;
 @group(0) @binding(8) var<storage,read_write> occupied:array<atomic<u32>>;
 fn guide(at: vec2i) -> vec2f {
   let size = vec2i(pen.dimensions);
-  let p = clamp(at, vec2i(0), size - vec2i(1)) + vec2i(0, size.y);
-  let code = textureLoad(source, p, 0);
-  let depth = dot(round(code.rgb * 255.0), vec3f(4096.0, 16.0, 0.0625));
-  return vec2f(depth, code.a);
+  let p = clamp(at, vec2i(0), size - vec2i(1));
+  let code = textureLoad(source, p, 0).r;
+  return vec2f(f32(code & 0xffffffu)/16.,f32(code>>24u)/255.);
 }
 
 fn axisResponse(a: vec2f, c: vec2f, b: vec2f, pixel: f32) -> f32 {
@@ -126,20 +125,21 @@ fn contourField(@builtin(position) here: vec4f) -> @location(0) vec4f {
 `
 
 const inking = /* wgsl */ `
+@group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(8) var<storage,read> occupied:array<u32>;
 
 // Bound both the first field samples and the echo. Where neither can
 // see a mark we can return before any nib noise or distortion work.
 fn touchesInk(p:vec2i)->bool {
-  if(pen.travel>16.){return true;}
-  let d=select(8,16,pen.travel>8.);
-  let x=vec2i(d,0);
-  let y=x.yx;
-  var nearby=occupied[tileIndex(p-x-y)]|occupied[tileIndex(p-x+y)]|
-             occupied[tileIndex(p+x-y)]|occupied[tileIndex(p+x+y)];
-  if(d>8){
-    nearby|=occupied[tileIndex(p)]|occupied[tileIndex(p-x)]|occupied[tileIndex(p+x)]|
-            occupied[tileIndex(p-y)]|occupied[tileIndex(p+y)];
+  if(pen.upper>16.){return true;}
+  let lo=p-vec2i(i32(pen.lower));
+  let hi=p+vec2i(i32(pen.upper));
+  var nearby=occupied[tileIndex(lo)]|occupied[tileIndex(hi)]|
+             occupied[tileIndex(vec2i(lo.x,hi.y))]|occupied[tileIndex(vec2i(hi.x,lo.y))];
+  if(pen.upper+pen.lower>16.){
+    nearby|=occupied[tileIndex(p)]|occupied[tileIndex(vec2i(lo.x,p.y))]|
+            occupied[tileIndex(vec2i(hi.x,p.y))]|occupied[tileIndex(vec2i(p.x,lo.y))]|
+            occupied[tileIndex(vec2i(p.x,hi.y))];
   }
   return nearby!=0u;
 }
@@ -386,8 +386,7 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
       if (source === image && marks === markView && fills === fillView) return
       markView=marks
       fillView=fills
-      const w = source.width, h = source.height / 2
-      if (!Number.isInteger(h)) throw new Error('Invalid packed guide height.')
+      const {width:w,height:h}=source
       if (width !== w || height !== h) {
         field?.destroy()
         occupied?.destroy()
@@ -404,17 +403,16 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
       }
       image = source
       const entries = [
-        { binding: 0, resource: image.createView() },
         { binding: 1, resource: { buffer: uniforms } },
         { binding: 3, resource: filter }, { binding: 4, resource: marks },
         { binding: 8, resource: {buffer:occupied} },
       ]
       contourGroup = device.createBindGroup({
-        layout: contours.getBindGroupLayout(0), entries,
+        layout: contours.getBindGroupLayout(0), entries:[...entries,{binding:0,resource:image.guide.createView()}],
       })
       strokeGroup = device.createBindGroup({
         layout: strokes.getBindGroupLayout(0),
-        entries: [...entries, { binding: 2, resource: fieldView }, { binding: 5, resource: fills },
+        entries: [...entries, {binding:0,resource:image.paper.createView()}, { binding: 2, resource: fieldView }, { binding: 5, resource: fills },
           { binding: 6, resource: stock }, { binding: 7, resource: repeat }],
       })
     }
@@ -449,10 +447,13 @@ export async function createGpuInk(canvas, onLoss, device, stock, repeat) {
           theta,barrel,scale,overscan,settings.lineOnly?1:settings.drawing??0,
           settings.redrawOffset,settings.horizon,settings.scrawlScale,
         ])
-        // Maximum component of redraw's offset plus the longer of its
-        // return path or field reach. Include the bilinear footprint.
-        const s=settings.scrawl,k=params[12]
-        params[25]=k*(.34*s+.355*settings.rough+4.3*Math.max(0,s-1))+Math.max(2.42,4.55*k)+1
+        // The echo in pen.wgsl reaches farther right and down than left
+        // and up. Round both bounds out to include bilinear neighbours.
+        const k=params[12]
+        const movement=k*penTravel(settings)+.01
+        const reach=Math.min(2.42,Math.max(1.17,1.39*k*Math.max(.91,settings.nib*params[13])))
+        params[25]=Math.ceil(movement+Math.max(reach,1.39*k))
+        params[26]=Math.ceil(movement+Math.max(reach,4.55*k))
         present(wipe,true)
       } catch (error) {
         fail(error)

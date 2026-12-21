@@ -569,7 +569,9 @@ fn shadeSurface(input:Vertex,cutLip:bool,width:vec3f) -> Deposit {
     seam=select(1.,0.,length(input.view)>32.||abs(input.view.z)<.18);
   }
   let wetEdge=select(select(1.,.5+.5*contact,frame.flow.z==0.),.375,figure);
-  return Deposit(vec4f(saturate(col),seam),vec4f(edge,coverage,select(wetEdge,.25,cutLip)),relief);
+  // Bilinear pigment taps always need coverage. The nib reads pressure
+  // together with the cut mask, both at the nearest surface texel.
+  return Deposit(vec4f(saturate(col),coverage),vec4f(edge,seam,select(wetEdge,.25,cutLip)),relief);
 }
 
 @group(2) @binding(2) var opticalMap:texture_2d<f32>;

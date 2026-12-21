@@ -9,8 +9,9 @@ import { createWashCycle } from './wash-cycle.js'
 import { createCardView,delayedRoot } from './orbit-cards.js'
 import { createMotionWash } from './moving-wash.js'
 import { createShadowCache } from './shadow-cache.js'
+import { createRangeDraw, indexBounds } from './visible-ranges.js'
 import repaint from './repaint.wgsl?raw'
-import { lensParameters } from './lens.js'
+import { lensParameters, lensScissor } from './lens.js'
 import { writeSurfaceAnchors, writeStrokeAxes, writeStrokePaths } from './surfaces.js'
 import { figureReserve } from './reserve.js'
 import { setPaint } from './paint.js'
@@ -26,7 +27,7 @@ import topology from './topology.wgsl?raw'
 // carry a rig from one pose to another. Only joint matrices, drawing
 // pressures and model transforms need updating for a new exposure.
 const vertexStride=26
-function uploadMesh(device,geometry) {
+function uploadMesh(device,geometry,ink=false) {
   const {position,normal,uv,skinIndex,skinWeight,undertone,paintLayers}=geometry.attributes
   const morph=geometry.morphAttributes.position?.[0]
   const data=new Float32Array(position.count*vertexStride)
@@ -81,7 +82,11 @@ function uploadMesh(device,geometry) {
   })
   const count=index?.length??position.count
   const refresh=dynamic?dynamicUpload(device,geometry,vertices,data,nib):null
-  return {vertices,indices,format,nib,refresh,
+  // Keep pigment batches intact. Splitting triangles at new draw calls
+  // can subtly change the shader's screen-space derivatives at seams.
+  const bounds=ink&&!dynamic&&!skinIndex&&!morph&&index&&count>=1536&&geometry.userData.surfaceCounts
+    ?indexBounds(index,data,vertexStride,nib):null
+  return {vertices,indices,format,nib,refresh,bounds,
     get count(){return Math.min(count,geometry.drawRange.count)}}
 }
 
@@ -260,7 +265,11 @@ export async function makeRenderer(canvas,onLoss) {
     usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT})
   const castView=castMap.createView()
   const fromLight=frame.subarray(252,268)
-  const needsShadow=createShadowCache(fromLight)
+  const needsShadow=createShadowCache(fromLight,frame.subarray(344,364),o=>{
+    // skin uploads just once per rig per frame, also for the surface pass.
+    skin(o)
+    return rigs.get(o.skeleton).data
+  })
   const compare=device.createSampler({...filter,compare:'less-equal'})
   const lightGroup=view=>device.createBindGroup({layout:layouts[3],entries:[
     {binding:2,resource:view},{binding:3,resource:castView},{binding:4,resource:compare},{binding:7,resource:paperMap.createView()}
@@ -285,6 +294,7 @@ export async function makeRenderer(canvas,onLoss) {
   const matrix=new T.Matrix4(),normal=new T.Matrix4(),localBone=new T.Matrix4()
   const rgb=new T.Color()
   const cards=createCardView()
+  const visible=createRangeDraw()
   const roomTransforms=new WeakMap()
   const cuts=createCutFrames()
   let lowerEdge,figureEdge
@@ -316,12 +326,12 @@ export async function makeRenderer(canvas,onLoss) {
     relief?.destroy()
     relief=device.createTexture({label:'Paper relief',size:[width,height],format:'r8unorm',usage})
     reliefView=relief.createView()
-    painting=device.createTexture({label:'Pigments + overlap pressure',size:[width,height],format:'rgba8unorm',usage})
+    painting=device.createTexture({label:'Pigments + coverage',size:[width,height],format:'rgba8unorm',usage})
     depth=device.createTexture({label:'Silhouette depth',size:[width,height],format:'depth32float',usage})
     marks=device.createTexture({label:'Hand-drawn marks',size:[width,height],format:'rgba8unorm',usage})
     fills=device.createTexture({label:'Solid ink coverage',size:[width,height],format:'r8unorm',usage})
     fillView=fills.createView()
-    flow=device.createTexture({label:'Surface flow and reserves',size:[width,height],format:'rgba8unorm',usage})
+    flow=device.createTexture({label:'Surface flow and overlap pressure',size:[width,height],format:'rgba8unorm',usage})
     flowView=flow.createView()
     inkView=marks.createView()
     colorView=painting.createView()
@@ -443,6 +453,8 @@ export async function makeRenderer(canvas,onLoss) {
       allocate()
     }
     frame[240]=lens.overscan
+    const scissor=lensScissor(settings,lens,output,painting)
+    if(!cube)visible.begin(camera,frame,scissor)
     frame[34]=time
     frame[35]=cel
     frame[79]=Number(Boolean(camera.isOrthographicCamera))
@@ -507,7 +519,11 @@ export async function makeRenderer(canvas,onLoss) {
       frame[271]=optical.dropOffset
     }
     const recast=!inkOnly&&!wire&&!lab&&!optics&&settings.cast>0&&
-      needsShadow(ordered[0],frame[241],frame[242],shadowFocus||frame[344])
+      needsShadow(ordered[0],{
+        warp:frame[241],scale:frame[242],skinScale:frame[39],
+        worldCut:clipping===1?cuts.matrix():null,authored:frame[244],
+        force:shadowFocus||clipping===2
+      })
     const shadow=recast?encoder.beginRenderPass({
       label:'Painted cast shadows',
       colorAttachments:[],depthStencilAttachment:{view:castView,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}
@@ -541,6 +557,7 @@ export async function makeRenderer(canvas,onLoss) {
       shadow.end()
       pass=surfacePass()
     }
+    if(pass&&scissor)pass.setScissorRect(...scissor)
     // A cheek glaze tests against the face, but cannot change its depth,
     // write to the edge guide, cast a shadow or occlude drawn features.
     for(const kind of wire?[0]:inkOnly?[2,3]:[0,5,1,2,3]){
@@ -550,10 +567,11 @@ export async function makeRenderer(canvas,onLoss) {
         // against the painted surfaces but never leak it into a wet glaze.
         pass?.end()
         pass=encoder.beginRenderPass(inkPass)
+        if(scissor)pass.setScissorRect(...scissor)
         pass.setPipeline(seedInk)
         pass.setBindGroup(0,inkSurface)
         pass.draw(3)
-        optical?.ink(pass,flowView,colorView)
+        optical?.ink(pass,flowView)
       }
       if(!objects.length)continue
       const cutSurface=kind===0&&(frame[344]===1||frame[366]>0)
@@ -570,7 +588,7 @@ export async function makeRenderer(canvas,onLoss) {
         }
         let buffers=meshes.get(g)
         if(!buffers){
-          buffers=uploadMesh(device,g)
+          buffers=uploadMesh(device,g,kind===2)
           meshes.set(g,buffers)
         }
         buffers.refresh?.()
@@ -625,6 +643,10 @@ export async function makeRenderer(canvas,onLoss) {
           // the exact same three-dimensional deformation path active.
           records[start+54]=buffers.indices?(buffers.format==='uint16'?-1:-2):0
           drawTriangles(pass,buffers)
+        }else if(kind===2&&buffers.bounds&&!cube&&!shift&&!optics&&settings.nib<=2.5){
+          pass.setVertexBuffer(0,buffers.vertices)
+          pass.setIndexBuffer(buffers.indices,buffers.format)
+          visible.draw(pass,matrix,buffers.bounds,buffers.count)
         }else drawGeometry(pass,buffers,cube?painting.width/3:0)
         count++
       }
@@ -632,7 +654,7 @@ export async function makeRenderer(canvas,onLoss) {
     pass.end()
     device.queue.writeBuffer(globals,0,frame)
     device.queue.writeBuffer(draws,0,records,0,count*stride/4)
-    const sheet=paper.draw(encoder,painting,depth,marks,flow,reliefView,settings,camera,paperColor,output,view,clipping,lowerEdge)
+    const sheet=paper.draw(encoder,painting,depth,marks,flow,reliefView,settings,camera,paperColor,output,view,clipping,lowerEdge,inkOnly)
     device.queue.submit([encoder.finish()])
     ink.draw(sheet,inkView,fillView,camera,settings,cel,zoom,wipe)
   }
